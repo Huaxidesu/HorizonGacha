@@ -1,6 +1,6 @@
 # HorizonGacha
 
-适用于 GTNH 1.7.10（Bukkit / Crucible）的抽卡、超级大乐透、物品红包与奖池投稿插件。当前版本 2.0.1。
+适用于 GTNH 1.7.10（Bukkit / Crucible）的抽卡、超级大乐透、物品红包与奖池投稿插件，支持通过 MySQL 联动多个后端服务器的群组模式。当前版本 2.1.0。
 
 ## 功能概览
 
@@ -38,6 +38,16 @@
 - 列表每页 36 条，角落的虚拟书本可点击上一页 / 下一页，并显示页码与总数。
 - 「我的投稿」支持左键查看名称、右键撤回未抽中的物品；管理员可下架投稿并退回物品（投稿者离线时记录待退，上线或打开 `/ck` 时发放）。
 
+### 群组服联动（2.1.0 新增）
+- 在配置中填写 MySQL 并开启 `group.enabled: true` 后，同一组的多个后端共享抽卡池与大乐透池投稿；关闭时保持单服 YAML 模式不变。
+- 共享奖池：任意后端提交的物品，所有后端都能看到并参与抽取；一个投稿物品只能被领取一次，投稿额度在群组内统一计算。
+- 群组大乐透：同一组共享期数、报名名单、名额与开奖结果；同一期只有一个后端能成功开奖，开奖结果与中奖播报会同步到各后端。
+- 跨服公告：奖池投稿、抽中玩家投稿、大乐透开始 / 提醒 / 开奖等消息通过数据库事件队列同步显示。
+- 跨服发奖：大乐透中奖奖励、投稿撤回与管理员下架退回通过待发奖队列投递，玩家在哪个后端在线就由哪个后端发放；离线时保留到上线或打开 `/ck` 时补发。
+- 共享自助抽卡：同一玩家的每日自助次数与冷却可在群组内共享（`group.shared-daily-limit`）。
+- 定时抽卡目标仍由各后端分别设置，目标必须是本后端在线玩家；群组大乐透的中奖判定以各后端上报的在线名单为准，离线中奖者不消耗投稿物品。
+- 红包、欧皇榜与定时抽卡活动状态仍为各后端本地数据；数据库不可用时群组功能暂停并提示，不会退回本地数据继续写入。
+
 ### 显示与兼容
 - 支持带 NBT 的 GTNH 物品；名称优先取 Forge 本地化显示名，其次取自定义名称，最后退回物品类型名。
 - 物品序列化使用 NBT 压缩编码，保留显示名、Lore、附魔、模组 NBT 等数据。
@@ -61,7 +71,8 @@
 | `/ckadmin cards [页码]` | 同上 | 分页查看两类奖池投稿 |
 | `/ckadmin card remove <编号>` | 同上 | 下架投稿并退回物品 |
 | `/ckadmin stats` | 同上 | 活动、投稿、红包与大乐透概览 |
-| `/ckadmin reload` | 同上 | 重读 `config.yml`（不重载 `data.yml`） |
+| `/ckadmin group [status\|reconnect]` | 同上 | 查看群组数据库、节点心跳与待发奖状态 / 重连数据库 |
+| `/ckadmin reload` | 同上 | 重读 `config.yml`（不重载 `data.yml`；群组连接配置修改后需重启） |
 
 ## 投稿与红包额度
 
@@ -72,7 +83,7 @@
 
 ## 安装
 
-1. 将构建得到的 `HorizonGacha-2.0.1.jar` 放入服务端 `plugins/` 目录。
+1. 将构建得到的 `HorizonGacha-2.1.0.jar` 放入服务端 `plugins/` 目录。
 2. 启动服务端；首次启动会从插件 jar 写出默认 `plugins/HorizonGacha/config.yml` 与 `data.yml`。
 3. 给管理员授予 `horizongacha.admin`（默认 OP 拥有），普通玩家默认拥有 `horizongacha.use`。
 4. 默认配置不会自动开启定时抽卡：用 `/ckadmin target <玩家名|auto>` 设置目标，再用 `/ckadmin extend 15` 开场；`/ckadmin status` 复核。
@@ -88,12 +99,41 @@
 - `redpacket.*`：默认份数、最大份数、有效期、单红包最大件数、是否允许自抢、是否广播等。
 - `pool-items.max-items-per-player` / `max-types-per-player`：每玩家每渠道投稿与红包额度（默认 2048 / 64）。
 
+### 群组模式配置
+
+在 `config.yml` 中填写 `group` 段并重启服务端：
+
+```yaml
+group:
+  enabled: true
+  group-id: "main"          # 同一组的所有后端必须相同
+  server-id: "backend-1"    # 每个后端必须唯一
+  shared-daily-limit: true  # 是否共享每日自助次数与冷却
+  poll-interval-ticks: 20
+  mysql:
+    host: "localhost"
+    port: 3306
+    database: "horizon_gacha"
+    username: ""
+    password: ""
+    table-prefix: "hg_"
+    pool-size: 4
+```
+
+- 插件使用 MySQL Connector/J 8.0.33（已随插件打包），适用于 MySQL 5.7 / 8.x 或兼容的 MariaDB。
+- 首次连接时如果账号有权限，会自动创建数据库（`CREATE DATABASE IF NOT EXISTS`）并自动创建所需数据表；数据库或数据表已存在时不会覆盖数据。若数据库账号没有建库权限，可先手动创建空数据库再启动。
+- 表结构版本由 `hg_schema`（前缀可配置）记录；升级插件时不会删除已有数据。
+- 同一组的后端必须连接同一个数据库、使用相同的 `group-id` 与 `table-prefix`，并为每个后端配置不同的 `server-id`。
+- 群组数据库连接失败时插件会记录错误并暂停群组奖池、群组大乐透与跨服发奖，不会静默回退到本地 YAML 双写；`/ckadmin group status` 可查看连接、节点心跳与待发奖数量，`/ckadmin group reconnect` 可手动重连。
+- 数据表：`schema`、`nodes`、`presence`、`pool_items`、`quota_locks`、`player_daily`、`lottery_rounds`、`lottery_entries`、`lottery_results`、`awards`、`events`（均带 `table-prefix`）。
+
 ## 数据与持久化
 
-- 数据保存在 `plugins/HorizonGacha/data.yml`，重启不丢失。
-- 奖池投稿保存投稿人、渠道、档位、时间与完整物品 NBT；抽中时先从存档移除并保存，再发放物品。
-- 管理员下架投稿时若投稿者离线，会记录待退物品，在其上线或打开 `/ck` 时退回。
-- 配置热重载只重建配置快照，不重载数据存档。
+- 单服模式：数据保存在 `plugins/HorizonGacha/data.yml`，重启不丢失。
+- 群组模式：抽卡池 / 大乐透池投稿、群组大乐透、跨服公告、待发奖励与共享每日次数保存在 MySQL；红包、欧皇榜与各后端定时抽卡状态仍保存在本地 `data.yml`。
+- 奖池投稿保存投稿人、渠道、档位、时间与完整物品 NBT；单服模式抽中时先从存档移除并保存再发放；群组模式使用带状态条件的原子更新领取，只有一次领取能成功。
+- 管理员下架投稿时若投稿者离线，会记录待退物品，在其上线或打开 `/ck` 时退回；群组模式通过待发奖队列跨后端投递。
+- 配置热重载只重建配置快照，不重载数据存档；群组连接配置修改后需要重启服务端。
 
 ## 构建
 
@@ -103,7 +143,7 @@
 mvn -B -DskipTests package
 ```
 
-产物位于 `target/HorizonGacha-2.0.1.jar`。构建使用 `libs/bukkit-api-1.7.10.jar` 作为编译期 API。
+产物位于 `target/HorizonGacha-2.1.0.jar`。构建使用 `libs/bukkit-api-1.7.10.jar` 作为编译期 API，并使用 Maven Shade 将 MySQL Connector/J 打包进插件 jar。
 
 ## 概率说明
 

@@ -59,13 +59,14 @@ public final class HubMenu extends BaseMenu {
                 "",
                 "§e点击立即抽一次"));
 
-        GameData.Lottery lot = d.lottery;
         long now = System.currentTimeMillis();
+        int roundNo = plugin.getLottery().currentRoundNo();
+        long lotEnd = plugin.getLottery().currentEnd();
         put(31, Icons.make(Material.GOLD_BLOCK, 0, "§6超级大乐透",
-                "§7第 §e" + lot.round + "§7 期 · §e" + plugin.getLottery().phase(now),
-                "§7报名 §e" + lot.entered.size() + "§7 人 · 奖池 §e" + plugin.getLottery().slotCount() + "§7 条",
+                "§7第 §e" + roundNo + "§7 期 · §e" + plugin.getLottery().phase(now),
+                "§7报名 §e" + plugin.getLottery().enteredCount() + "§7 人 · 奖池 §e" + plugin.getLottery().slotCount() + "§7 条",
                 "§7玩家投稿 §e" + plugin.getPoolItems().countChannel("lottery") + "§7 格",
-                lot.end > 0L ? "§7开奖：§e" + TimeText.clock(lot.end) : "§7尚未初始化",
+                lotEnd > 0L ? "§7开奖：§e" + TimeText.clock(lotEnd) : "§7尚未初始化",
                 "",
                 "§e点击查看 / 报名"));
         put(33, Icons.make(Material.DIAMOND, 0, "§e欧皇榜",

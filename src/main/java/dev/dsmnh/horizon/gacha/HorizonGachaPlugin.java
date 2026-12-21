@@ -18,6 +18,7 @@ import dev.dsmnh.horizon.gacha.command.BuffCommand;
 import dev.dsmnh.horizon.gacha.command.HongbaoCommand;
 import dev.dsmnh.horizon.gacha.data.DataStore;
 import dev.dsmnh.horizon.gacha.data.GameData;
+import dev.dsmnh.horizon.gacha.group.GroupService;
 import dev.dsmnh.horizon.gacha.gui.EnvelopeEditMenu;
 import dev.dsmnh.horizon.gacha.gui.PoolSubmitMenu;
 import dev.dsmnh.horizon.gacha.listener.AfkTracker;
@@ -44,6 +45,7 @@ public final class HorizonGachaPlugin extends JavaPlugin {
     private BoardService board;
     private RedEnvelopeService redEnvelopes;
     private PoolItemService poolItems;
+    private GroupService group;
     private AfkTracker afkTracker;
     private int taskId = -1;
 
@@ -67,6 +69,8 @@ public final class HorizonGachaPlugin extends JavaPlugin {
         lottery = new LotteryService(this);
         redEnvelopes = new RedEnvelopeService(this);
         poolItems = new PoolItemService(this);
+        group = new GroupService(this);
+        group.start();
         afkTracker = new AfkTracker(this);
 
         long now = System.currentTimeMillis();
@@ -93,8 +97,8 @@ public final class HorizonGachaPlugin extends JavaPlugin {
             }
         }, 20L, 20L);
 
-        getLogger().info("HorizonGacha 已启用：定时目标 " + data.target + "，抽卡池 "
-                + BuffPool.all().size() + " 条，" + gacha.leftText());
+        getLogger().info("HorizonGacha 已启用：定时目标 " + data.target + "，内置抽卡池 "
+                + BuffPool.all().size() + " 条，" + gacha.leftText() + (group.isActive() ? "，群组模式已连接" : ""));
     }
 
     /**
@@ -165,6 +169,13 @@ public final class HorizonGachaPlugin extends JavaPlugin {
     private void tick() {
         long now = System.currentTimeMillis();
         try {
+            if (group != null) {
+                group.tick(now);
+            }
+        } catch (Throwable t) {
+            getLogger().warning("群组模式巡检失败: " + t);
+        }
+        try {
             afkTracker.tick();
         } catch (Throwable t) {
             getLogger().warning("AFK 巡检失败: " + t);
@@ -210,6 +221,9 @@ public final class HorizonGachaPlugin extends JavaPlugin {
         if (store != null) {
             store.save();
         }
+        if (group != null) {
+            group.stop();
+        }
         getLogger().info("HorizonGacha 已停用，数据已保存");
     }
 
@@ -248,6 +262,10 @@ public final class HorizonGachaPlugin extends JavaPlugin {
 
     public PoolItemService getPoolItems() {
         return poolItems;
+    }
+
+    public GroupService getGroup() {
+        return group;
     }
 
     public AfkTracker getAfkTracker() {

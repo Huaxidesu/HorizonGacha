@@ -70,6 +70,8 @@ public final class BuffCommand implements CommandExecutor {
                 card(sender, args);
             } else if ("stats".equals(sub)) {
                 stats(sender);
+            } else if ("group".equals(sub)) {
+                group(sender, args);
             } else if ("reload".equals(sub)) {
                 reload(sender);
             } else {
@@ -103,6 +105,7 @@ public final class BuffCommand implements CommandExecutor {
         sender.sendMessage(Text.c("&7/ckadmin cards [页码] &8- &7分页查看两类奖池里的玩家投稿"));
         sender.sendMessage(Text.c("&7/ckadmin card remove <编号> &8- &7下架某条投稿并把物品退回投稿者"));
         sender.sendMessage(Text.c("&7/ckadmin stats &8- &7查看活动、奖池、红包与大乐透概览"));
+        sender.sendMessage(Text.c("&7/ckadmin group [status|reconnect] &8- &7查看群组数据库与节点状态 / 重连数据库"));
         sender.sendMessage(Text.c("&7/ckadmin reload &8- &7重新读取 config.yml（不改动存档数据）"));
         sender.sendMessage(Text.c("&7权限节点：horizongacha.admin（默认 OP）"));
     }
@@ -264,7 +267,7 @@ public final class BuffCommand implements CommandExecutor {
         String arg = args[1].toLowerCase(Locale.ROOT);
         if ("start".equals(arg)) {
             plugin.getLottery().initRound(now, true);
-            sender.sendMessage(Text.c("&a[ckadmin] 已开启第 " + plugin.getData().lottery.round
+            sender.sendMessage(Text.c("&a[ckadmin] 已开启第 " + plugin.getLottery().currentRoundNo()
                     + " 期大乐透，" + plugin.getSettings().lotteryPeriodHours + " 小时后开奖§r"));
         } else if ("draw".equals(arg)) {
             plugin.getLottery().draw(now);
@@ -336,8 +339,29 @@ public final class BuffCommand implements CommandExecutor {
                 + " &7| 已开奖 &e" + d.count + "&7 次"));
         sender.sendMessage(Text.c("&7抽卡池玩家投稿：&e" + gacha + "&7 格 | 大乐透池玩家投稿：&e" + lottery + "&7 格"));
         sender.sendMessage(Text.c("&7红包：可抢 &e" + activeEnvelopes + "&7 个 | 总记录 &e" + d.envelopes.size() + "&7 条"));
-        sender.sendMessage(Text.c("&7大乐透：第 &e" + d.lottery.round + "&7 期 | 报名 &e" + d.lottery.entered.size() + "&7 人"));
-        sender.sendMessage(Text.c("&7待退投稿物品：&e" + d.pendingItems.size() + "&7 条"));
+        sender.sendMessage(Text.c("&7大乐透：第 &e" + plugin.getLottery().currentRoundNo() + "&7 期 | 报名 &e" + plugin.getLottery().enteredCount() + "&7 人"));
+        sender.sendMessage(Text.c("&7待退投稿物品：&e" + (plugin.getGroup().isActive() ? plugin.getGroup().pendingAwardCount() : d.pendingItems.size()) + "&7 条"));
+        if (plugin.getSettings().groupEnabled) {
+            sender.sendMessage(Text.c("&7群组模式：" + (plugin.getGroup().isActive() ? "&a已连接" : "&c未连接")
+                    + " &7| group-id &f" + plugin.getSettings().groupId + " &7| server-id &f" + plugin.getSettings().serverId));
+        }
+    }
+
+    private void group(CommandSender sender, String[] args) {
+        if (args.length >= 2 && "reconnect".equalsIgnoreCase(args[1])) {
+            if (!plugin.getSettings().groupEnabled) {
+                sender.sendMessage(Text.c("&c[ckadmin] 群组模式未开启，请先在 config.yml 的 group.enabled 设为 true 并重启。"));
+                return;
+            }
+            plugin.getGroup().reconnect();
+            sender.sendMessage(Text.c("&a[ckadmin] 已尝试重新连接群组数据库。"));
+        }
+        for (String line : plugin.getGroup().statusLines()) {
+            sender.sendMessage(Text.c("&6[ckadmin] &7" + line));
+        }
+        if (!plugin.getSettings().groupEnabled) {
+            sender.sendMessage(Text.c("&7当前为单服模式；群组设置修改后需要重启服务端生效。"));
+        }
     }
 
     private void reload(CommandSender sender) {

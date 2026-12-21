@@ -28,6 +28,9 @@ public final class PlayerListener implements Listener {
         try {
             plugin.getRedEnvelopes().deliverPendingRefunds(player);
             plugin.getPoolItems().deliverPending(player);
+            if (plugin.getGroup() != null) {
+                plugin.getGroup().heartbeatNow();
+            }
         } catch (Throwable t) {
             plugin.getLogger().warning("上线退回待退物品失败: " + t);
         }
@@ -59,6 +62,14 @@ public final class PlayerListener implements Listener {
             }
         } catch (Throwable t) {
             plugin.getLogger().warning("退出退回塞红包物品失败: " + t);
+        }
+        if (plugin.getGroup() != null) {
+            Bukkit.getScheduler().runTaskLater(plugin, new Runnable() {
+                @Override
+                public void run() {
+                    plugin.getGroup().heartbeatNow();
+                }
+            }, 1L);
         }
     }
 }

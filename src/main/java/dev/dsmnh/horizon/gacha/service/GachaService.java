@@ -16,12 +16,15 @@ import org.bukkit.entity.Player;
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
 import dev.dsmnh.horizon.gacha.data.GameData;
 import dev.dsmnh.horizon.gacha.data.PoolItem;
+import dev.dsmnh.horizon.gacha.group.GroupService;
 import dev.dsmnh.horizon.gacha.model.BuffPick;
 import dev.dsmnh.horizon.gacha.model.DrawOutcome;
 import dev.dsmnh.horizon.gacha.model.BuffPool;
 import dev.dsmnh.horizon.gacha.model.Tier;
+import dev.dsmnh.horizon.gacha.util.ItemText;
 import dev.dsmnh.horizon.gacha.util.Text;
 import dev.dsmnh.horizon.gacha.util.TimeText;
+import org.bukkit.inventory.ItemStack;
 
 /** 定时开奖 / 自助抽卡 / AFK / 每日限次逻辑，支持内置 buff 与玩家投稿物品共用奖池。 */
 public final class GachaService {
@@ -188,8 +191,21 @@ public final class GachaService {
         long now = System.currentTimeMillis();
         if (outcome.isCard()) {
             PoolItem card = outcome.card;
-            plugin.getPoolItems().removeForDraw(card);
-            plugin.getPoolItems().giveItem(target, card.item);
+            boolean groupActive = plugin.getGroup() != null && plugin.getGroup().isActive();
+            if (groupActive) {
+                if (!plugin.getGroup().claimGachaCard(card, target)) {
+                    List<BuffPick> bucket = byTier.get(card.tier);
+                    if (bucket != null && !bucket.isEmpty()) {
+                        BuffPick fallback = bucket.get(random.nextInt(bucket.size()));
+                        return grantOutcome(target, new DrawOutcome(fallback, null), reason, announce, selfDraw);
+                    }
+                } else {
+                    plugin.getPoolItems().giveItem(target, card.item);
+                }
+            } else {
+                plugin.getPoolItems().removeForDraw(card);
+                plugin.getPoolItems().giveItem(target, card.item);
+            }
             d.count += 1;
             plugin.getBoard().record(target, card.tier);
             d.last = TimeText.clock(now) + " " + target.getName() + " 抽中 " + card.tier.getLabel()
@@ -199,7 +215,7 @@ public final class GachaService {
             while (d.history.size() > 20) {
                 d.history.remove(d.history.size() - 1);
             }
-            if (announce) {
+            if (announce && !groupActive) {
                 try {
                     plugin.getPoolItems().broadcastWon(target, card);
                 } catch (Throwable t) {
@@ -227,6 +243,21 @@ public final class GachaService {
             }
         }
         return outcome;
+    }
+
+    /** 群组发奖队列为大乐透玩家投稿发奖后，在本地记入统计与历史。 */
+    public void recordGroupCardAward(Player target, Tier tier, ItemStack item, String donorName, String reason) {
+        GameData d = plugin.getData();
+        long now = System.currentTimeMillis();
+        d.count += 1;
+        plugin.getBoard().record(target, tier);
+        d.last = TimeText.clock(now) + " " + target.getName() + " 抽中 " + tier.getLabel()
+                + " 玩家投稿 " + ItemText.describe(item) + " (" + reason + ")";
+        d.history.add(0, TimeText.clock(now) + "  [" + tier.getLabel() + "] 玩家投稿：" + donorName + " 的 " + ItemText.describe(item));
+        while (d.history.size() > 20) {
+            d.history.remove(d.history.size() - 1);
+        }
+        plugin.getStore().save();
     }
 
     /** 对玩家执行抽取到的动作（走服务端命令，保证 GTNH 模组物品与药水 ID 有效）。 */
@@ -420,6 +451,9 @@ public final class GachaService {
 
     /** 距离该玩家下一次可自助抽卡的毫秒数（0 表示现在就可以）。 */
     public long cooldownLeftMillis(Player player) {
+        if (plugin.getGroup() != null && plugin.getGroup().isActive()) {
+            return plugin.getGroup().cooldownLeftMillis(player.getUniqueId());
+        }
         Long last = selfCooldown.get(player.getUniqueId());
         if (last == null) {
             return 0L;
@@ -429,6 +463,9 @@ public final class GachaService {
     }
 
     public int usedToday(Player player) {
+        if (plugin.getGroup() != null && plugin.getGroup().isActive()) {
+            return plugin.getGroup().usedToday(player.getUniqueId());
+        }
         GameData.Daily d = plugin.getData().daily.get(player.getUniqueId().toString());
         if (d == null || !today().equals(d.date)) {
             return 0;
@@ -440,15 +477,32 @@ public final class GachaService {
     public boolean selfDraw(Player player) {
         long now = System.currentTimeMillis();
         UUID id = player.getUniqueId();
-        Long last = selfCooldown.get(id);
+        int limit = plugin.getSettings().dailyLimit;
         long cooldownMillis = plugin.getSettings().selfCooldownSeconds * 1000L;
+        if (plugin.getGroup() != null && plugin.getGroup().isActive()) {
+            GroupService.SelfDrawReservation res = plugin.getGroup().tryReserveSelfDraw(id, now, limit, cooldownMillis);
+            if (!res.ok) {
+                if (res.waitSeconds > 0L) {
+                    player.sendMessage(Text.c("&e[抽卡] 杂鱼手速太快啦，还需等待 " + res.waitSeconds + " 秒~♡"));
+                } else {
+                    player.sendMessage(Text.c("&c[抽卡] 诶——？杂鱼你今天已经抽了 " + res.used + " 次啦，"
+                            + "脑子是纸糊的吗，连 " + limit + " 次都数不清？好可怜哦，"
+                            + "本姑娘大发慈悲明天再施舍你，嘻嘻~♡"));
+                }
+                return false;
+            }
+            DrawOutcome groupOutcome = grantOutcome(player, randomOutcome(), "自助", true, true);
+            player.sendMessage(Text.c(PREFIX + " 今日还剩 §e" + (limit - res.used) + "§r 次抽卡机会~♡"));
+            plugin.getLogger().info("玩家 " + player.getName() + " 自助抽卡（群组今日第 " + res.used + " 次）：" + groupOutcome.name());
+            return true;
+        }
+        Long last = selfCooldown.get(id);
         if (last != null && now - last < cooldownMillis) {
             long wait = (cooldownMillis - (now - last) + 999L) / 1000L;
             player.sendMessage(Text.c("&e[抽卡] 杂鱼手速太快啦，还需等待 " + wait + " 秒~♡"));
             return false;
         }
         int used = usedToday(player);
-        int limit = plugin.getSettings().dailyLimit;
         if (used >= limit) {
             player.sendMessage(Text.c("&c[抽卡] 诶——？杂鱼你今天已经抽了 " + used + " 次啦，"
                     + "脑子是纸糊的吗，连 " + limit + " 次都数不清？好可怜哦，"

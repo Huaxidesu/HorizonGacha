@@ -36,13 +36,24 @@ public final class LotteryService {
         return plugin.getData().lottery;
     }
 
+    private boolean groupActive() {
+        return plugin.getGroup() != null && plugin.getGroup().isActive();
+    }
+
     public void onEnable(long now) {
+        if (groupActive()) {
+            return;
+        }
         if (lot().end == 0L) {
             initRound(now, true);
         }
     }
 
     public void initRound(long now, boolean first) {
+        if (groupActive()) {
+            plugin.getGroup().initLotteryRound(now, first);
+            return;
+        }
         GameData.Lottery lot = lot();
         if (first) {
             lot.start = now;
@@ -62,6 +73,10 @@ public final class LotteryService {
     }
 
     public void tick(long now) {
+        if (groupActive()) {
+            plugin.getGroup().tickLottery(now);
+            return;
+        }
         GameData.Lottery lot = lot();
         if (lot.end == 0L) {
             initRound(now, true);
@@ -134,6 +149,9 @@ public final class LotteryService {
     }
 
     public boolean join(Player player) {
+        if (groupActive()) {
+            return plugin.getGroup().joinLottery(player);
+        }
         long now = System.currentTimeMillis();
         GameData.Lottery lot = lot();
         if (lot.end == 0L || now < lot.start || now >= lot.end) {
@@ -160,10 +178,16 @@ public final class LotteryService {
     }
 
     public boolean hasJoined(Player player) {
+        if (groupActive()) {
+            return plugin.getGroup().hasJoinedLottery(player);
+        }
         return lot().entered.containsKey(player.getUniqueId().toString());
     }
 
     public String phase(long now) {
+        if (groupActive()) {
+            return plugin.getGroup().lotteryPhase(now);
+        }
         if (lot().end == 0L) {
             return "未初始化";
         }
@@ -177,15 +201,36 @@ public final class LotteryService {
     }
 
     public int slotCount() {
+        if (groupActive()) {
+            return plugin.getGroup().lotterySlotCount(System.currentTimeMillis());
+        }
         return Math.max(plugin.getSettings().lotteryMinSlots,
                 lot().entered.size() * plugin.getSettings().lotterySlotsPerEntry);
     }
 
     public long nextStart(long now) {
+        if (groupActive()) {
+            return plugin.getGroup().lotteryNextStart(now);
+        }
         return lot().start > now ? lot().start : lot().start + plugin.getSettings().lotteryPeriodMillis();
     }
 
+    public int currentRoundNo() {
+        return groupActive() ? plugin.getGroup().currentLotteryRoundNo() : lot().round;
+    }
+
+    public int enteredCount() {
+        return groupActive() ? plugin.getGroup().currentLotteryEnteredCount() : lot().entered.size();
+    }
+
+    public long currentEnd() {
+        return groupActive() ? plugin.getGroup().currentLotteryEnd() : lot().end;
+    }
+
     public String statusLine(long now) {
+        if (groupActive()) {
+            return plugin.getGroup().lotteryStatusLine(now);
+        }
         GameData.Lottery lot = lot();
         return "§6[ckadmin] 大乐透第 " + lot.round + " 期 | " + phase(now) + " | 报名 " + lot.entered.size()
                 + " 人 | 开奖 " + TimeText.clock(lot.end) + " | 预计名额 " + slotCount()
@@ -194,6 +239,9 @@ public final class LotteryService {
     }
 
     public boolean draw(long now) {
+        if (groupActive()) {
+            return plugin.getGroup().drawLottery(now);
+        }
         GameData.Lottery lot = lot();
         List<Map.Entry<String, String>> entries = new ArrayList<Map.Entry<String, String>>(lot.entered.entrySet());
         int joined = entries.size();

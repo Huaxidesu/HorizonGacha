@@ -1,5 +1,7 @@
 package dev.dsmnh.horizon.gacha.service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -53,11 +55,21 @@ public final class PoolItemService {
         return !isLotteryChannel(channel) || tier.ordinal() <= Tier.B.ordinal();
     }
 
+    private boolean groupActive() {
+        return plugin.getGroup() != null && plugin.getGroup().isActive();
+    }
+
     public List<PoolItem> all() {
+        if (groupActive()) {
+            return plugin.getGroup().listAll();
+        }
         return plugin.getData().poolItems;
     }
 
     public List<PoolItem> byChannel(String channel) {
+        if (groupActive()) {
+            return plugin.getGroup().listChannel(channel);
+        }
         List<PoolItem> out = new ArrayList<PoolItem>();
         for (PoolItem item : all()) {
             if (channel == null ? item.channel == null : channel.equals(item.channel)) {
@@ -74,6 +86,9 @@ public final class PoolItemService {
     }
 
     public List<PoolItem> byDonor(Player player) {
+        if (groupActive()) {
+            return plugin.getGroup().listByDonor(player.getUniqueId());
+        }
         List<PoolItem> out = new ArrayList<PoolItem>();
         String id = player.getUniqueId().toString();
         for (PoolItem item : all()) {
@@ -91,6 +106,9 @@ public final class PoolItemService {
     }
 
     public int countChannel(String channel) {
+        if (groupActive()) {
+            return plugin.getGroup().countChannel(channel);
+        }
         int n = 0;
         for (PoolItem item : all()) {
             if (channel.equals(item.channel)) {
@@ -101,6 +119,9 @@ public final class PoolItemService {
     }
 
     public int countChannelTier(String channel, Tier tier) {
+        if (groupActive()) {
+            return plugin.getGroup().countChannelTier(channel, tier);
+        }
         int n = 0;
         for (PoolItem item : all()) {
             if (channel.equals(item.channel) && item.tier == tier) {
@@ -111,6 +132,9 @@ public final class PoolItemService {
     }
 
     public List<PoolItem> cardsForTier(String channel, Tier tier) {
+        if (groupActive()) {
+            return plugin.getGroup().cardsForTier(channel, tier);
+        }
         List<PoolItem> out = new ArrayList<PoolItem>();
         for (PoolItem item : all()) {
             if (channel.equals(item.channel) && item.tier == tier) {
@@ -121,6 +145,9 @@ public final class PoolItemService {
     }
 
     public List<PoolItem> byChannelForDonor(Player player, String channel) {
+        if (groupActive()) {
+            return plugin.getGroup().listChannelForDonor(player.getUniqueId(), channel);
+        }
         List<PoolItem> out = new ArrayList<PoolItem>();
         String id = player.getUniqueId().toString();
         for (PoolItem item : all()) {
@@ -139,7 +166,14 @@ public final class PoolItemService {
         try {
             ItemStack one = stack.clone();
             one.setAmount(1);
-            return ItemCodec.encode(one);
+            String encoded = ItemCodec.encode(one);
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(encoded.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                hex.append(String.format("%02x", b & 0xFF));
+            }
+            return hex.toString();
         } catch (Throwable t) {
             return stack.getTypeId() + ":" + stack.getDurability();
         }
@@ -201,6 +235,9 @@ public final class PoolItemService {
     }
 
     public String checkQuotaForChannel(Player player, String channel, List<ItemStack> content) {
+        if (groupActive()) {
+            return plugin.getGroup().checkQuotaForChannel(player, channel, content);
+        }
         List<PoolItem> existing = byChannelForDonor(player, channel);
         Set<String> types = new HashSet<String>();
         for (PoolItem item : existing) {
@@ -236,6 +273,12 @@ public final class PoolItemService {
         List<ItemStack> clean = cleanContent(content);
         if (clean.isEmpty()) {
             throw new IllegalArgumentException("还没有放入物品");
+        }
+        if (groupActive()) {
+            List<PoolItem> created = plugin.getGroup().submitPoolItem(donor, channel, tier, clean);
+            plugin.getLogger().info("玩家 " + donor.getName() + " 向群组" + channelLabel(channel) + "投稿 "
+                    + created.size() + " 格 " + tier.getLabel() + " 档物品");
+            return created;
         }
         String quotaError = checkQuotaForChannel(donor, channel, clean);
         if (quotaError != null) {
@@ -291,6 +334,9 @@ public final class PoolItemService {
 
     /** 投稿者撤回：返回 null 表示成功，否则为错误提示。 */
     public String withdraw(Player player, long id) {
+        if (groupActive()) {
+            return plugin.getGroup().withdrawPoolItem(player, id);
+        }
         PoolItem item = find(id);
         if (item == null) {
             return "找不到这条投稿，可能已被抽中或撤回";
@@ -308,6 +354,9 @@ public final class PoolItemService {
 
     /** 管理员下架：退回给投稿者；离线时进入待退队列，上线或打开 /ck 时退回。 */
     public PoolItem adminRemove(long id) {
+        if (groupActive()) {
+            return plugin.getGroup().adminRemovePoolItem(id);
+        }
         PoolItem item = find(id);
         if (item == null) {
             return null;
@@ -334,6 +383,10 @@ public final class PoolItemService {
 
     public void deliverPending(Player player) {
         if (player == null || !player.isOnline()) {
+            return;
+        }
+        if (groupActive()) {
+            plugin.getGroup().deliverPendingAwards(player);
             return;
         }
         String id = player.getUniqueId().toString();

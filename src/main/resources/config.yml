@@ -43,3 +43,24 @@ pool-items:
   max-items-per-player: 2048
   # 每个玩家在每个渠道最多占用的物品种类数（按物品 ID + 数据值 + NBT 区分）
   max-types-per-player: 64
+
+# 群组服模式：填写 MySQL 后插件会自动创建数据库（若账号有权限）与所需数据表。
+# 单服使用请保持 enabled: false；同一组的多个后端使用相同的 group-id 与数据库，
+# 每个后端必须配置不同的 server-id。
+group:
+  enabled: false
+  group-id: "main"
+  server-id: "backend-1"
+  # 是否让同一玩家的自助抽卡每日次数与冷却在群组内共享
+  shared-daily-limit: true
+  # 跨服公告/发奖队列的轮询间隔（tick，20 tick = 1 秒）
+  poll-interval-ticks: 20
+  mysql:
+    host: "localhost"
+    port: 3306
+    database: "horizon_gacha"
+    username: ""
+    password: ""
+    # 数据表前缀，只允许字母、数字与下划线
+    table-prefix: "hg_"
+    pool-size: 4

@@ -71,11 +71,11 @@ public final class StatusMenu extends BaseMenu {
         put(17, Icons.make(Material.NAME_TAG, 0, "§7最近一次开奖",
                 d.last == null || d.last.isEmpty() ? "§8尚未开奖" : "§f" + d.last));
 
-        GameData.Lottery lot = d.lottery;
-        put(29, Icons.make(Material.GOLD_BLOCK, 0, "§6大乐透 · 第 " + lot.round + " 期",
+        long lotEnd = plugin.getLottery().currentEnd();
+        put(29, Icons.make(Material.GOLD_BLOCK, 0, "§6大乐透 · 第 " + plugin.getLottery().currentRoundNo() + " 期",
                 "§7阶段：§e" + plugin.getLottery().phase(now),
-                "§7报名：§e" + lot.entered.size() + "§7 人 · 名额 §e" + plugin.getLottery().slotCount(),
-                lot.end > 0L ? "§7开奖：§e" + TimeText.clock(lot.end) : "§7尚未初始化",
+                "§7报名：§e" + plugin.getLottery().enteredCount() + "§7 人 · 名额 §e" + plugin.getLottery().slotCount(),
+                lotEnd > 0L ? "§7开奖：§e" + TimeText.clock(lotEnd) : "§7尚未初始化",
                 "§e点击打开大乐透"));
 
         int related = plugin.getRedEnvelopes().relatedEnvelopes(viewer).size();

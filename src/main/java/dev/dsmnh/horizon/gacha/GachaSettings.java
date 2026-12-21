@@ -30,6 +30,19 @@ public final class GachaSettings {
     public final int poolMaxItems;
     public final int poolMaxTypes;
 
+    public final boolean groupEnabled;
+    public final String groupId;
+    public final String serverId;
+    public final String groupHost;
+    public final int groupPort;
+    public final String groupDatabase;
+    public final String groupUsername;
+    public final String groupPassword;
+    public final String groupTablePrefix;
+    public final int groupPoolSize;
+    public final int groupPollIntervalTicks;
+    public final boolean groupSharedDailyLimit;
+
     public GachaSettings(FileConfiguration c) {
         defaultTarget = c.getString("gacha.target-player", "");
         intervalSeconds = positive(c.getInt("gacha.interval-seconds", 60), 60);
@@ -57,6 +70,23 @@ public final class GachaSettings {
 
         poolMaxItems = positive(c.getInt("pool-items.max-items-per-player", 2048), 2048);
         poolMaxTypes = positive(c.getInt("pool-items.max-types-per-player", 64), 64);
+
+        groupEnabled = c.getBoolean("group.enabled", false);
+        String gid = c.getString("group.group-id", "main");
+        groupId = gid == null || gid.trim().isEmpty() ? "main" : gid.trim();
+        String sid = c.getString("group.server-id", "");
+        serverId = sid == null || sid.trim().isEmpty() ? "server-1" : sid.trim();
+        String gh = c.getString("group.mysql.host", "localhost");
+        groupHost = gh == null || gh.trim().isEmpty() ? "localhost" : gh.trim();
+        groupPort = positive(c.getInt("group.mysql.port", 3306), 3306);
+        groupDatabase = c.getString("group.mysql.database", "horizon_gacha");
+        groupUsername = c.getString("group.mysql.username", "");
+        groupPassword = c.getString("group.mysql.password", "");
+        String pfx = c.getString("group.mysql.table-prefix", "hg_");
+        groupTablePrefix = pfx == null ? "hg_" : pfx.trim();
+        groupPoolSize = positive(c.getInt("group.mysql.pool-size", 4), 4);
+        groupPollIntervalTicks = positive(c.getInt("group.poll-interval-ticks", 20), 20);
+        groupSharedDailyLimit = c.getBoolean("group.shared-daily-limit", true);
     }
 
     private static int positive(int value, int def) {
