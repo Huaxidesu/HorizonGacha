@@ -86,10 +86,10 @@ public final class StatusMenu extends BaseMenu {
                 "§e点击打开红包大厅"));
 
         put(33, Icons.make(Material.PAPER, 0, "§7规则速览",
-                "§7聊天输入 §e抽卡§7：每日 " + plugin.getSettings().dailyLimit + " 次，冷却 "
+                "§7发送 §e抽卡§7 或 §e/抽卡§7：每日 " + plugin.getSettings().dailyLimit + " 次，冷却 "
                         + plugin.getSettings().selfCooldownSeconds + " 秒；",
                 "§7菜单里的「抽卡」与聊天「抽卡」共用次数。",
-                "§7聊天输入 §e参加§7：报名大乐透；输入 §e排行榜§7：看欧皇榜。",
+                "§7发送 §e参加§7 或 §e/参加§7：报名大乐透；输入 §e排行榜§7：看欧皇榜。",
                 "§7定时开奖每 " + plugin.getSettings().intervalSeconds + " 秒对目标玩家开一次；",
                 "§7目标 AFK 时暂停；到期自动停止，需管理员 /ckadmin extend 续场。"));
 

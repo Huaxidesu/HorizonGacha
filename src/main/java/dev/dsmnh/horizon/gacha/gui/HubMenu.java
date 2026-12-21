@@ -84,8 +84,8 @@ public final class HubMenu extends BaseMenu {
                 "",
                 "§e点击查看完整状态"));
         put(45, Icons.make(Material.PAPER, 0, "§7玩法说明",
-                "§7聊天栏输入 §e抽卡§7：自助抽一次（每日限次）",
-                "§7聊天栏输入 §e参加§7：报名大乐透",
+                "§7发送 §e抽卡§7 或 §e/抽卡§7：自助抽一次（每日限次）",
+                "§7发送 §e参加§7 或 §e/参加§7：报名大乐透",
                 "§7聊天栏输入 §e排行榜§7：公屏看欧皇榜",
                 "",
                 "§e点击在聊天栏查看详细说明"));
@@ -125,9 +125,9 @@ public final class HubMenu extends BaseMenu {
                 "§7· §b我的红包§7：查看我塞出去的红包；塞红包的人可以撤回未领的份。",
                 "§7· §d奖池投稿§7：把物品放进抽卡池或大乐透池，每个格子算一个独立奖池物品，点档位图标选择档位。",
                 "§7· 奖池物品列表只显示占位图标，点击条目会把物品名称发送到聊天栏。",
-                "§7· 聊天栏输入 §e抽卡§7：每日 " + plugin.getSettings().dailyLimit + " 次，冷却 "
+                "§7· 发送 §e抽卡§7 或 §e/抽卡§7：每日 " + plugin.getSettings().dailyLimit + " 次，冷却 "
                     + plugin.getSettings().selfCooldownSeconds + " 秒。",
-                "§7· 聊天栏输入 §e参加§7：报名超级大乐透；输入 §e排行榜§7：查看欧皇榜。",
+                "§7· 发送 §e参加§7 或 §e/参加§7：报名超级大乐透；输入 §e排行榜§7：查看欧皇榜。",
                 "§7· 管理员命令 §e/ckadmin§7：status、on、off、now、extend、end、target、afk、lottery、cards、stats 等。"
             });
         } else if (raw == 49) {

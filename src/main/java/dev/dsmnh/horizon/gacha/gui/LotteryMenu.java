@@ -52,11 +52,11 @@ public final class LotteryMenu extends BaseMenu {
         } else if (lot.end == 0L || now < lot.start || now >= lot.end) {
             put(20, Icons.make(Material.REDSTONE_BLOCK, 0, "§c现在不在报名期",
                     "§7下一期开始：§e" + TimeText.clockShort(plugin.getLottery().nextStart(now)),
-                    "§7报名方式：开期后在聊天栏输入 §e参加§7，或点这里。"));
+                    "§7报名方式：开期后发送 §e参加§7 或 §e/参加§7，或点这里。"));
         } else {
             put(20, Icons.make(Material.EMERALD_BLOCK, 0, "§a点击报名参加",
                     "§7报名后即可参与本期开奖。",
-                    "§7也可以直接在聊天栏输入 §e参加§7。"));
+                    "§7也可以直接发送 §e参加§7 或 §e/参加§7。"));
         }
 
         List<String> names = new ArrayList<String>(lot.entered.values());

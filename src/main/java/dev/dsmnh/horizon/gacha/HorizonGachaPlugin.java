@@ -22,6 +22,7 @@ import dev.dsmnh.horizon.gacha.gui.EnvelopeEditMenu;
 import dev.dsmnh.horizon.gacha.gui.PoolSubmitMenu;
 import dev.dsmnh.horizon.gacha.listener.AfkTracker;
 import dev.dsmnh.horizon.gacha.listener.ChatListener;
+import dev.dsmnh.horizon.gacha.listener.CommandShortcutListener;
 import dev.dsmnh.horizon.gacha.listener.GuiListener;
 import dev.dsmnh.horizon.gacha.listener.PlayerListener;
 import dev.dsmnh.horizon.gacha.model.BuffPool;
@@ -82,6 +83,7 @@ public final class HorizonGachaPlugin extends JavaPlugin {
 
         getServer().getPluginManager().registerEvents(new GuiListener(), this);
         getServer().getPluginManager().registerEvents(new ChatListener(this), this);
+        getServer().getPluginManager().registerEvents(new CommandShortcutListener(this), this);
         getServer().getPluginManager().registerEvents(new PlayerListener(this), this);
 
         taskId = getServer().getScheduler().scheduleSyncRepeatingTask(this, new Runnable() {

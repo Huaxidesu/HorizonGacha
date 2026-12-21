@@ -1,19 +1,19 @@
 # HorizonGacha
 
-适用于 GTNH 1.7.10（Bukkit / Crucible）的抽卡、超级大乐透、物品红包与奖池投稿插件。
+适用于 GTNH 1.7.10（Bukkit / Crucible）的抽卡、超级大乐透、物品红包与奖池投稿插件。当前版本 2.0.1。
 
 ## 功能概览
 
 ### 定时抽卡与自助抽卡
 - 内置 64 条 buff，按 SSR / S / A / B / C / D / E 七档配置权重（2% / 5% / 10% / 16% / 24% / 26% / 17%）。
 - 定时开奖默认关闭；管理员可用 `/ckadmin target <玩家名|auto>` 指定目标，`/ckadmin extend [分钟]` 开启活动。
-- 聊天栏输入 `抽卡` 或点击菜单「抽卡」可自助抽取，默认每日 5 次、冷却 30 秒。
+- 发送 `抽卡`、输入 `/抽卡` 或点击菜单「抽卡」可自助抽取，默认每日 5 次、冷却 30 秒。
 - 支持 AFK 自动暂停（读取服务端日志中的 AFK 提示）与 `/ckadmin afk on|off` 手动覆盖。
 - 抽中内置 buff 时按原有动作执行：药水效果、清除效果、雷击、给予物品、神秘时代扭曲、标题播报等。
 - 欧皇榜按档位计分（SSR 500 / S 200 / A 100 / B 50 / C 20 / D 10 / E 5），聊天输入 `排行榜` 公屏播报。
 
 ### 超级大乐透
-- 每 6 小时一期，报名期聊天输入 `参加` 或在菜单报名。
+- 每 6 小时一期，报名期发送 `参加`、输入 `/参加` 或在菜单报名。
 - 保底 10 个名额，每名报名者增加 2 个名额；超过 30 人额外抽取「天选之人」清空全部神秘时代扭曲。
 - 奖池为高档内置 buff 与玩家投稿物品，公屏公布前 3 名，明细私聊中奖者。
 - 管理员可用 `/ckadmin lottery start|draw` 控制。
@@ -48,6 +48,8 @@
 | 命令 | 权限 | 说明 |
 |---|---|---|
 | `/ck`（`/hb`、`/redpacket`、`/redbag`、`/hongbao`、`/红包`） | `horizongacha.use`（默认所有人） | 打开抽卡、红包与奖池投稿主菜单 |
+| `/抽卡` | `horizongacha.use`（默认所有人） | 与发送 `抽卡`、菜单「抽卡」等效，立即自助抽一次 |
+| `/参加` | `horizongacha.use`（默认所有人） | 与发送 `参加`、菜单报名等效，报名当前大乐透 |
 | `/ckadmin status` | `horizongacha.admin`（默认 OP） | 目标、开关、AFK、倒计时、最近开奖 |
 | `/ckadmin on` / `off` | 同上 | 开启 / 关闭定时开奖 |
 | `/ckadmin now` / `clear` | 同上 | 立即抽一次 / 清空目标药水效果 |
@@ -70,7 +72,7 @@
 
 ## 安装
 
-1. 将构建得到的 `HorizonGacha-2.0.0.jar` 放入服务端 `plugins/` 目录。
+1. 将构建得到的 `HorizonGacha-2.0.1.jar` 放入服务端 `plugins/` 目录。
 2. 启动服务端；首次启动会从插件 jar 写出默认 `plugins/HorizonGacha/config.yml` 与 `data.yml`。
 3. 给管理员授予 `horizongacha.admin`（默认 OP 拥有），普通玩家默认拥有 `horizongacha.use`。
 4. 默认配置不会自动开启定时抽卡：用 `/ckadmin target <玩家名|auto>` 设置目标，再用 `/ckadmin extend 15` 开场；`/ckadmin status` 复核。
@@ -101,7 +103,7 @@
 mvn -B -DskipTests package
 ```
 
-产物位于 `target/HorizonGacha-2.0.0.jar`。构建使用 `libs/bukkit-api-1.7.10.jar` 作为编译期 API。
+产物位于 `target/HorizonGacha-2.0.1.jar`。构建使用 `libs/bukkit-api-1.7.10.jar` 作为编译期 API。
 
 ## 概率说明
 
