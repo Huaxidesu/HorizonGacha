@@ -1,0 +1,45 @@
+# HorizonGacha 配置
+# 修改后可执行 /ckadmin reload 重新读取本配置（存档数据不重载）。
+
+gacha:
+  # 定时开奖的目标玩家。留空表示未设置，管理员用 /ckadmin target <玩家名> 设置；
+  # 也可设为 auto，每次开奖随机选择一名在线玩家。
+  target-player: ""
+  # 定时开奖间隔（秒）
+  interval-seconds: 60
+  # 每个 buff 持续时长（秒，只影响药水效果；不影响活动轮时长）
+  duration-seconds: 600
+  # 首次安装且 first-start-enabled=true 时，第一轮活动的初始时长（秒）
+  round-seconds: 900
+  # 首次安装（没有 data.yml）时是否直接开启第一轮；默认关闭，由管理员 /ckadmin extend 开场
+  first-start-enabled: false
+  # /ckadmin extend 不带参数时默认延长的分钟数
+  default-extend-minutes: 15
+  self-draw:
+    # 自助抽卡冷却（秒）
+    cooldown-seconds: 30
+    # 每日自助抽卡次数上限
+    daily-limit: 5
+  lottery:
+    period-hours: 6
+    remind-half-seconds: 10800
+    remind-last-seconds: 600
+    min-slots: 10
+    slots-per-entry: 2
+    special-threshold: 30
+
+redpacket:
+  default-shares: 5
+  max-shares: 20
+  expire-minutes: 30
+  max-items: 1728
+  max-history: 200
+  allow-creator-claim: false
+  broadcast-create: true
+  broadcast-claim: true
+
+pool-items:
+  # 每个玩家在每个渠道（抽卡池 / 大乐透池 / 红包分开计算）最多占用的格子数
+  max-items-per-player: 2048
+  # 每个玩家在每个渠道最多占用的物品种类数（按物品 ID + 数据值 + NBT 区分）
+  max-types-per-player: 64

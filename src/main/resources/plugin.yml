@@ -1,0 +1,23 @@
+name: HorizonGacha
+main: dev.dsmnh.horizon.gacha.HorizonGachaPlugin
+version: '${project.version}'
+authors: [dsmnh]
+description: 定时抽卡、每日抽卡、超级大乐透、奖池投稿与物品红包
+commands:
+  hongbao:
+    description: 打开红包、抽卡与奖池投稿主菜单
+    aliases: [ck, hb, redpacket, redbag, 红包]
+    usage: /<command>
+    permission: horizongacha.use
+  ckadmin:
+    description: 管理定时抽卡、大乐透与奖池投稿
+    aliases: []
+    usage: /<command> <status|on|off|now|clear|log|rank|time|extend|end|target|afk|lottery|cards|card|stats|reload|help>
+    permission: horizongacha.admin
+permissions:
+  horizongacha.use:
+    description: 使用红包、抽卡与奖池投稿菜单
+    default: true
+  horizongacha.admin:
+    description: 管理定时抽卡、大乐透与奖池投稿
+    default: op

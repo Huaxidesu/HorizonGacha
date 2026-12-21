@@ -1,0 +1,368 @@
+package dev.dsmnh.horizon.gacha.data;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.inventory.ItemStack;
+
+import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
+import dev.dsmnh.horizon.gacha.model.Tier;
+import dev.dsmnh.horizon.gacha.util.ItemCodec;
+
+/** data.yml 的读写。所有保存都在主线程同步完成（数据量小）。 */
+public final class DataStore {
+
+    private final HorizonGachaPlugin plugin;
+    private final File file;
+    private final GameData data;
+
+    public DataStore(HorizonGachaPlugin plugin, GameData data) {
+        this.plugin = plugin;
+        this.data = data;
+        this.file = new File(plugin.getDataFolder(), "data.yml");
+    }
+
+    public File getFile() {
+        return file;
+    }
+
+    public void load() {
+        if (!file.isFile()) {
+            return;
+        }
+        YamlConfiguration y = YamlConfiguration.loadConfiguration(file);
+
+        data.deadline = y.getLong("gacha.deadline", 0L);
+        data.enabled = y.getBoolean("gacha.enabled", false);
+        data.afk = y.getBoolean("gacha.afk", false);
+        data.nextDrawAt = y.getLong("gacha.next-draw-at", 0L);
+        data.count = y.getInt("gacha.count", 0);
+        data.last = y.getString("gacha.last", "");
+        data.target = y.getString("gacha.target", "");
+        data.history = new ArrayList<String>(y.getStringList("gacha.history"));
+
+        ConfigurationSection daily = y.getConfigurationSection("gacha.daily");
+        if (daily != null) {
+            for (String key : daily.getKeys(false)) {
+                GameData.Daily d = new GameData.Daily();
+                d.date = daily.getString(key + ".date", "");
+                d.used = daily.getInt(key + ".used", 0);
+                data.daily.put(key, d);
+            }
+        }
+
+        ConfigurationSection board = y.getConfigurationSection("gacha.board");
+        if (board != null) {
+            for (String key : board.getKeys(false)) {
+                GameData.BoardEntry e = new GameData.BoardEntry();
+                e.name = board.getString(key + ".name", "");
+                e.count = board.getInt(key + ".count", 0);
+                List<Integer> tiers = board.getIntegerList(key + ".tiers");
+                e.tiers = new int[Tier.values().length];
+                for (int i = 0; i < e.tiers.length && i < tiers.size(); i++) {
+                    Integer v = tiers.get(i);
+                    e.tiers[i] = v == null ? 0 : v;
+                }
+                e.first = board.getLong(key + ".first", 0L);
+                e.last = board.getLong(key + ".last", 0L);
+                data.board.put(key, e);
+            }
+        }
+
+        ConfigurationSection lottery = y.getConfigurationSection("gacha.lottery");
+        if (lottery != null) {
+            data.lottery = new GameData.Lottery();
+            data.lottery.round = lottery.getInt("round", 0);
+            data.lottery.start = lottery.getLong("start", 0L);
+            data.lottery.end = lottery.getLong("end", 0L);
+            data.lottery.announced = lottery.getBoolean("announced", false);
+            data.lottery.remindHalf = lottery.getBoolean("remind-half", false);
+            data.lottery.remindTen = lottery.getBoolean("remind-ten", false);
+            ConfigurationSection entered = lottery.getConfigurationSection("entered");
+            if (entered != null) {
+                for (String key : entered.getKeys(false)) {
+                    data.lottery.entered.put(key, entered.getString(key, ""));
+                }
+            }
+        }
+
+        data.nextEnvelopeId = y.getLong("redpackets.next-id", 1L);
+        for (Map<?, ?> raw : y.getMapList("redpackets.list")) {
+            try {
+                RedEnvelope env = loadEnvelope(raw);
+                data.envelopes.add(env);
+                if (env.id >= data.nextEnvelopeId) {
+                    data.nextEnvelopeId = env.id + 1L;
+                }
+            } catch (Exception ex) {
+                plugin.getLogger().warning("读取红包记录失败，已跳过一条: " + ex);
+            }
+        }
+
+        data.nextPoolItemId = y.getLong("pool-items.next-id", 1L);
+        for (Map<?, ?> raw : y.getMapList("pool-items.list")) {
+            try {
+                PoolItem item = loadPoolItem(raw);
+                data.poolItems.add(item);
+                if (item.id >= data.nextPoolItemId) {
+                    data.nextPoolItemId = item.id + 1L;
+                }
+            } catch (Exception ex) {
+                plugin.getLogger().warning("读取奖池投稿失败，已跳过一条: " + ex);
+            }
+        }
+        for (Map<?, ?> raw : y.getMapList("pool-items.pending")) {
+            try {
+                GameData.PendingItem pending = new GameData.PendingItem();
+                pending.playerId = asString(raw.get("player-id"), "");
+                pending.playerName = asString(raw.get("player-name"), "");
+                pending.note = asString(raw.get("note"), "");
+                pending.item = ItemCodec.decode(asString(raw.get("item"), ""));
+                if (pending.item != null) {
+                    data.pendingItems.add(pending);
+                }
+            } catch (Exception ex) {
+                plugin.getLogger().warning("读取待退投稿物品失败，已跳过一条: " + ex);
+            }
+        }
+    }
+
+    private PoolItem loadPoolItem(Map<?, ?> m) throws Exception {
+        PoolItem item = new PoolItem();
+        item.id = asLong(m.get("id"), 0L);
+        item.channel = asString(m.get("channel"), PoolItem.CHANNEL_GACHA);
+        item.donorId = asString(m.get("donor-id"), "");
+        item.donorName = asString(m.get("donor-name"), "");
+        item.tier = Tier.valueOf(asString(m.get("tier"), "E"));
+        item.createdAt = asLong(m.get("created-at"), 0L);
+        String encoded = asString(m.get("item"), "");
+        if (encoded.isEmpty()) {
+            throw new IllegalArgumentException("缺少物品数据");
+        }
+        item.item = ItemCodec.decode(encoded);
+        if (item.item == null) {
+            throw new IllegalArgumentException("物品数据无法还原");
+        }
+        return item;
+    }
+
+    private RedEnvelope loadEnvelope(Map<?, ?> m) {
+        RedEnvelope env = new RedEnvelope();
+        env.id = asLong(m.get("id"), 0L);
+        env.creatorId = asString(m.get("creator-id"), "");
+        env.creatorName = asString(m.get("creator-name"), "");
+        env.createdAt = asLong(m.get("created-at"), 0L);
+        env.expiresAt = asLong(m.get("expires-at"), 0L);
+        env.lucky = asBool(m.get("lucky"), true);
+        env.closed = asBool(m.get("closed"), false);
+        env.closeReason = asString(m.get("close-reason"), "");
+        env.refunded = asBool(m.get("refunded"), false);
+        env.refundedAt = asLong(m.get("refunded-at"), 0L);
+        env.totalUnits = (int) asLong(m.get("total-units"), 0L);
+        env.sourceSlots = (int) asLong(m.get("source-slots"), 0L);
+        Object typeRaw = m.get("source-type-keys");
+        if (typeRaw instanceof List) {
+            for (Object one : (List<?>) typeRaw) {
+                env.sourceTypeKeys.add(String.valueOf(one));
+            }
+        }
+
+        Object sharesRaw = m.get("shares");
+        if (sharesRaw instanceof List) {
+            for (Object shareObj : (List<?>) sharesRaw) {
+                if (!(shareObj instanceof Map)) {
+                    continue;
+                }
+                Map<?, ?> sm = (Map<?, ?>) shareObj;
+                RedEnvelope.Share share = new RedEnvelope.Share();
+                share.claimedBy = asString(sm.get("claimed-by"), "");
+                share.claimedName = asString(sm.get("claimed-name"), "");
+                share.claimedAt = asLong(sm.get("claimed-at"), 0L);
+                share.summary = asString(sm.get("summary"), "");
+                share.refunded = asBool(sm.get("refunded"), false);
+                Object itemsRaw = sm.get("items");
+                if (itemsRaw instanceof List) {
+                    List<ItemStack> items = new ArrayList<ItemStack>();
+                    for (Object itemRaw : (List<?>) itemsRaw) {
+                        try {
+                            ItemStack stack = ItemCodec.decode(String.valueOf(itemRaw));
+                            if (stack != null) {
+                                items.add(stack);
+                            }
+                        } catch (Exception ex) {
+                            plugin.getLogger().warning("红包 #" + env.id + " 的物品读取失败: " + ex);
+                        }
+                    }
+                    share.items = items;
+                }
+                env.shares.add(share);
+            }
+        }
+        return env;
+    }
+
+    public void save() {
+        YamlConfiguration y = new YamlConfiguration();
+        y.set("gacha.deadline", data.deadline);
+        y.set("gacha.enabled", data.enabled);
+        y.set("gacha.afk", data.afk);
+        y.set("gacha.next-draw-at", data.nextDrawAt);
+        y.set("gacha.count", data.count);
+        y.set("gacha.last", data.last);
+        y.set("gacha.target", data.target);
+        y.set("gacha.history", new ArrayList<String>(data.history));
+
+        for (Map.Entry<String, GameData.Daily> entry : data.daily.entrySet()) {
+            String p = "gacha.daily." + entry.getKey();
+            y.set(p + ".date", entry.getValue().date);
+            y.set(p + ".used", entry.getValue().used);
+        }
+        for (Map.Entry<String, GameData.BoardEntry> entry : data.board.entrySet()) {
+            GameData.BoardEntry e = entry.getValue();
+            String p = "gacha.board." + entry.getKey();
+            y.set(p + ".name", e.name);
+            y.set(p + ".count", e.count);
+            List<Integer> tiers = new ArrayList<Integer>();
+            for (int v : e.tiers) {
+                tiers.add(v);
+            }
+            y.set(p + ".tiers", tiers);
+            y.set(p + ".first", e.first);
+            y.set(p + ".last", e.last);
+        }
+
+        y.set("gacha.lottery.round", data.lottery.round);
+        y.set("gacha.lottery.start", data.lottery.start);
+        y.set("gacha.lottery.end", data.lottery.end);
+        y.set("gacha.lottery.announced", data.lottery.announced);
+        y.set("gacha.lottery.remind-half", data.lottery.remindHalf);
+        y.set("gacha.lottery.remind-ten", data.lottery.remindTen);
+        for (Map.Entry<String, String> entry : data.lottery.entered.entrySet()) {
+            y.set("gacha.lottery.entered." + entry.getKey(), entry.getValue());
+        }
+
+        y.set("redpackets.next-id", data.nextEnvelopeId);
+        List<Map<String, Object>> envelopes = new ArrayList<Map<String, Object>>();
+        for (RedEnvelope env : data.envelopes) {
+            envelopes.add(storeEnvelope(env));
+        }
+        y.set("redpackets.list", envelopes);
+
+        y.set("pool-items.next-id", data.nextPoolItemId);
+        List<Map<String, Object>> poolList = new ArrayList<Map<String, Object>>();
+        for (PoolItem item : data.poolItems) {
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("id", item.id);
+            m.put("channel", item.channel);
+            m.put("donor-id", item.donorId);
+            m.put("donor-name", item.donorName);
+            m.put("tier", item.tier.name());
+            m.put("created-at", item.createdAt);
+            m.put("total-units", item.totalUnits());
+            try {
+                m.put("item", ItemCodec.encode(item.item));
+                poolList.add(m);
+            } catch (Exception ex) {
+                plugin.getLogger().severe("奖池投稿 #" + item.id + " 的物品序列化失败: " + ex);
+            }
+        }
+        y.set("pool-items.list", poolList);
+        List<Map<String, Object>> pendingList = new ArrayList<Map<String, Object>>();
+        for (GameData.PendingItem pending : data.pendingItems) {
+            try {
+                Map<String, Object> m = new LinkedHashMap<String, Object>();
+                m.put("player-id", pending.playerId);
+                m.put("player-name", pending.playerName);
+                m.put("note", pending.note);
+                m.put("item", ItemCodec.encode(pending.item));
+                pendingList.add(m);
+            } catch (Exception ex) {
+                plugin.getLogger().severe("待退投稿物品序列化失败: " + ex);
+            }
+        }
+        y.set("pool-items.pending", pendingList);
+
+        try {
+            if (!file.getParentFile().exists() && !file.getParentFile().mkdirs()) {
+                plugin.getLogger().warning("无法创建数据目录: " + file.getParentFile());
+            }
+            y.save(file);
+        } catch (IOException ex) {
+            plugin.getLogger().severe("保存 data.yml 失败: " + ex);
+        }
+    }
+
+    private Map<String, Object> storeEnvelope(RedEnvelope env) {
+        Map<String, Object> m = new LinkedHashMap<String, Object>();
+        m.put("id", env.id);
+        m.put("creator-id", env.creatorId);
+        m.put("creator-name", env.creatorName);
+        m.put("created-at", env.createdAt);
+        m.put("expires-at", env.expiresAt);
+        m.put("lucky", env.lucky);
+        m.put("closed", env.closed);
+        m.put("close-reason", env.closeReason);
+        m.put("refunded", env.refunded);
+        m.put("refunded-at", env.refundedAt);
+        m.put("total-units", env.totalUnits);
+        m.put("source-slots", env.sourceSlots);
+        m.put("source-type-keys", new ArrayList<String>(env.sourceTypeKeys));
+
+        List<Map<String, Object>> shares = new ArrayList<Map<String, Object>>();
+        for (RedEnvelope.Share share : env.shares) {
+            Map<String, Object> sm = new LinkedHashMap<String, Object>();
+            sm.put("claimed-by", share.claimedBy == null ? "" : share.claimedBy);
+            sm.put("claimed-name", share.claimedName == null ? "" : share.claimedName);
+            sm.put("claimed-at", share.claimedAt);
+            sm.put("summary", share.summary == null ? "" : share.summary);
+            sm.put("refunded", share.refunded);
+            if (share.items != null && !share.items.isEmpty()) {
+                List<String> encoded = new ArrayList<String>();
+                for (ItemStack stack : share.items) {
+                    if (stack == null) {
+                        continue;
+                    }
+                    try {
+                        encoded.add(ItemCodec.encode(stack));
+                    } catch (Exception ex) {
+                        plugin.getLogger().severe("红包 #" + env.id + " 的物品序列化失败: " + ex);
+                    }
+                }
+                sm.put("items", encoded);
+            }
+            shares.add(sm);
+        }
+        m.put("shares", shares);
+        return m;
+    }
+
+    private static long asLong(Object value, long def) {
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
+        }
+        if (value != null) {
+            try {
+                return Long.parseLong(String.valueOf(value));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return def;
+    }
+
+    private static String asString(Object value, String def) {
+        return value == null ? def : String.valueOf(value);
+    }
+
+    private static boolean asBool(Object value, boolean def) {
+        if (value instanceof Boolean) {
+            return ((Boolean) value).booleanValue();
+        }
+        return value == null ? def : Boolean.parseBoolean(String.valueOf(value));
+    }
+}
