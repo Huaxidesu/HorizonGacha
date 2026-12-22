@@ -9,6 +9,7 @@ import java.util.Set;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -155,12 +156,12 @@ public final class PoolSubmitMenu extends BaseMenu {
     @Override
     public void handleClick(InventoryClickEvent event) {
         int raw = event.getRawSlot();
-        if (raw == -999) {
+        if (raw < 0) {
             event.setCancelled(true);
+            event.setResult(Event.Result.DENY);
             return;
         }
-        Inventory clicked = event.getClickedInventory();
-        boolean top = clicked != null && clicked.getHolder() == this;
+        boolean top = raw < SIZE;
         if (!top) {
             scheduleRefresh();
             return;
@@ -170,6 +171,7 @@ public final class PoolSubmitMenu extends BaseMenu {
             return;
         }
         event.setCancelled(true);
+        event.setResult(Event.Result.DENY);
         if (raw >= TIER_START && raw < TIER_START + Tier.values().length) {
             Tier tier = Tier.values()[raw - TIER_START];
             if (!plugin.getPoolItems().canUseTier(channel, tier)) {
@@ -195,6 +197,7 @@ public final class PoolSubmitMenu extends BaseMenu {
         for (Integer raw : event.getRawSlots()) {
             if (raw != null && raw >= CONTENT_SLOTS && raw < SIZE) {
                 event.setCancelled(true);
+                event.setResult(Event.Result.DENY);
                 return;
             }
         }

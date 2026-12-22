@@ -2,6 +2,7 @@ package dev.dsmnh.horizon.gacha.gui;
 
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -36,7 +37,21 @@ public abstract class BaseMenu implements InventoryHolder {
 
     public void handleClick(InventoryClickEvent event) {
         event.setCancelled(true);
+        event.setResult(Event.Result.DENY);
         onClick(event);
+        resyncLater();
+    }
+
+    /** 取消点击或拖拽后下一 tick 刷新客户端，避免残留幽灵物品。 */
+    public void resyncLater() {
+        Bukkit.getScheduler().runTask(plugin, new Runnable() {
+            @Override
+            public void run() {
+                if (viewer != null && viewer.isOnline()) {
+                    viewer.updateInventory();
+                }
+            }
+        });
     }
 
     protected void onClick(InventoryClickEvent event) {

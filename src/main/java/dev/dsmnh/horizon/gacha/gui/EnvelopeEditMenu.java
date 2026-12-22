@@ -7,6 +7,7 @@ import java.util.List;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -112,12 +113,12 @@ public final class EnvelopeEditMenu extends BaseMenu {
     @Override
     public void handleClick(InventoryClickEvent event) {
         int raw = event.getRawSlot();
-        if (raw == -999) {
+        if (raw < 0) {
             event.setCancelled(true);
+            event.setResult(Event.Result.DENY);
             return;
         }
-        Inventory clicked = event.getClickedInventory();
-        boolean top = clicked != null && clicked.getHolder() == this;
+        boolean top = raw < SIZE;
         if (!top) {
             scheduleRefresh();
             return;
@@ -127,6 +128,7 @@ public final class EnvelopeEditMenu extends BaseMenu {
             return;
         }
         event.setCancelled(true);
+        event.setResult(Event.Result.DENY);
         if (raw == 29) {
             changeShares(event);
         } else if (raw == 31) {
@@ -164,6 +166,7 @@ public final class EnvelopeEditMenu extends BaseMenu {
             }
             if (raw >= CONTENT_SLOTS && raw < SIZE) {
                 event.setCancelled(true);
+                event.setResult(Event.Result.DENY);
                 return;
             }
         }
