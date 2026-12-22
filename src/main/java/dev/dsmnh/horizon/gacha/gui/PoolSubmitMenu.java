@@ -20,7 +20,7 @@ import dev.dsmnh.horizon.gacha.data.PoolItem;
 import dev.dsmnh.horizon.gacha.model.BuffPool;
 import dev.dsmnh.horizon.gacha.model.Tier;
 import dev.dsmnh.horizon.gacha.service.PoolItemService;
-import dev.dsmnh.horizon.gacha.util.Text;
+import dev.dsmnh.horizon.gacha.util.Messages;
 
 /** 奖池投稿编辑页：上方 27 格放物品，中间七档虚拟物品选档位，下方确认/取消。 */
 public final class PoolSubmitMenu extends BaseMenu {
@@ -34,7 +34,8 @@ public final class PoolSubmitMenu extends BaseMenu {
     private boolean settled;
 
     public PoolSubmitMenu(HorizonGachaPlugin plugin, Player viewer, String channel) {
-        super(plugin, viewer, "§6奖池投稿 · " + PoolItemService.channelLabel(channel));
+        super(plugin, viewer, plugin.getMessages().get(PoolItemService.isLotteryChannel(channel)
+                ? "poolsubmit.title.lottery" : "poolsubmit.title.gacha"));
         this.channel = channel;
         renderControls();
     }
@@ -51,6 +52,7 @@ public final class PoolSubmitMenu extends BaseMenu {
     }
 
     private void renderControls() {
+        Messages msg = plugin.getMessages();
         for (int i = CONTENT_SLOTS; i < SIZE; i++) {
             put(i, Icons.border());
         }
@@ -63,73 +65,58 @@ public final class PoolSubmitMenu extends BaseMenu {
             Tier tier = Tier.values()[idx];
             boolean allowed = plugin.getPoolItems().canUseTier(channel, tier);
             boolean selected = tier == selectedTier;
-            String name;
-            List<String> lore = new ArrayList<String>();
             if (!allowed) {
-                name = "§8" + tier.getLabel() + " 档 · 大乐透池不可用";
-                lore.add("§c大乐透池只接收 SSR / S / A / B 档。");
-                lore.add("§7本档只能放进抽卡池。");
-                put(TIER_START + idx, Icons.make(Material.STAINED_GLASS_PANE, 14, name, lore.toArray(new String[0])));
+                put(TIER_START + idx, Icons.make(Material.STAINED_GLASS_PANE, 14,
+                        msg.get("poolsubmit.tier.disabled.name", "tier", tier.getLabel()),
+                        msg.list("poolsubmit.tier.disabled.lore")));
                 continue;
             }
-            name = (selected ? "§a✔ 已选 " : "") + tier.getDisplay() + "§7 档 · 权重 " + tier.getWeight() + "%";
-            lore.add("§7点击选择本档");
+            List<String> lore = new ArrayList<String>();
             int builtin = lottery ? BuffPool.highTierPool().size() : BuffPool.forTier(tier).size();
             int existing = lottery ? plugin.getPoolItems().countChannel(PoolItem.CHANNEL_LOTTERY)
                     : plugin.getPoolItems().countChannelTier(PoolItem.CHANNEL_GACHA, tier);
-            if (lottery) {
-                lore.add("§7大乐透高档内置 buff：§f" + builtin + "§7 条");
-                lore.add("§7当前大乐透池玩家投稿：§f" + existing + "§7 格");
-                double per = 1.0D / Math.max(1, builtin + existing + slots);
-                lore.add("§7加入本页 §e" + slots + "§7 格后，每条命中率约 §e" + PoolItemService.formatPercent(per));
-            } else {
-                lore.add("§7本档内置 buff：§f" + builtin + "§7 条");
-                lore.add("§7本档当前玩家投稿：§f" + existing + "§7 格");
-                double per = (tier.getWeight() / 100.0D) / Math.max(1, builtin + existing + slots);
-                lore.add("§7加入本页 §e" + slots + "§7 格后，每条命中率约 §e" + PoolItemService.formatPercent(per));
-            }
+            double per = lottery ? 1.0D / Math.max(1, builtin + existing + slots)
+                    : (tier.getWeight() / 100.0D) / Math.max(1, builtin + existing + slots);
+            String keyBase = lottery ? "poolsubmit.tier.lore.lottery" : "poolsubmit.tier.lore.gacha";
+            lore.addAll(msg.list(keyBase, "builtin", builtin, "existing", existing, "slots", slots,
+                    "chance", PoolItemService.formatPercent(per)));
             if (selected) {
-                lore.add("§a✔ 已选择本档，点下方「确认放入」提交");
+                lore.add(msg.get("poolsubmit.tier.selected_lore"));
             }
-            put(TIER_START + idx, Icons.make(Material.WOOL, TIER_COLORS[idx], name, lore.toArray(new String[0])));
+            put(TIER_START + idx, Icons.make(Material.WOOL, TIER_COLORS[idx],
+                    msg.get(selected ? "poolsubmit.tier.name.selected" : "poolsubmit.tier.name.normal",
+                            "tier", tier.getDisplay(), "weight", tier.getWeight()), lore));
         }
 
-        // 当前档位与概率说明
         List<String> info = new ArrayList<String>();
         if (selectedTier == null) {
-            info.add("§c还没有选择档位。");
-            info.add("§7请点击上方一排档位图标，");
-            info.add("§7例如「SSR 档 · 权重 2%」。");
-            info.add("§7每个格子算一个独立奖池物品，");
-            info.add("§7一组物品放一格也只算一个。");
+            info.addAll(msg.list("poolsubmit.info.none"));
         } else {
-            info.add("§7渠道：§f" + PoolItemService.channelLabel(channel));
-            info.add("§7已选档位：" + selectedTier.getDisplay() + "§7（权重 " + selectedTier.getWeight() + "%）");
+            info.addAll(msg.list("poolsubmit.info.base", "channel", plugin.getPoolItems().channelLabel(channel),
+                    "tier", selectedTier.getDisplay(), "weight", selectedTier.getWeight()));
             if (lottery) {
                 int builtin = BuffPool.highTierPool().size();
                 int existing = plugin.getPoolItems().countChannel(PoolItem.CHANNEL_LOTTERY);
                 double per = 1.0D / Math.max(1, builtin + existing + slots);
-                info.add("§7高档内置 " + builtin + " 条 + 玩家投稿 " + existing + " 格");
-                info.add("§7本页加入 " + slots + " 格后共 " + (builtin + existing + slots) + " 条");
-                info.add("§7每条命中率约 §e" + PoolItemService.formatPercent(per));
+                info.addAll(msg.list("poolsubmit.info.calc.lottery", "builtin", builtin, "existing", existing,
+                        "slots", slots, "total", builtin + existing + slots,
+                        "chance", PoolItemService.formatPercent(per)));
             } else {
                 int builtin = BuffPool.forTier(selectedTier).size();
                 int existing = plugin.getPoolItems().countChannelTier(PoolItem.CHANNEL_GACHA, selectedTier);
                 double per = (selectedTier.getWeight() / 100.0D) / Math.max(1, builtin + existing + slots);
-                info.add("§7本档内置 " + builtin + " 条 + 玩家投稿 " + existing + " 格");
-                info.add("§7本页加入 " + slots + " 格后共 " + (builtin + existing + slots) + " 条");
-                info.add("§7每条命中率约 §e" + PoolItemService.formatPercent(per));
+                info.addAll(msg.list("poolsubmit.info.calc.gacha", "builtin", builtin, "existing", existing,
+                        "slots", slots, "total", builtin + existing + slots,
+                        "chance", PoolItemService.formatPercent(per)));
             }
-            info.add("§8概率会随其他玩家投稿变化，以抽卡时为准。");
+            info.add(msg.get("poolsubmit.info.note"));
         }
-        put(36, Icons.make(Material.BOOK, 0, "§6当前档位与概率", info.toArray(new String[0])));
+        put(36, Icons.make(Material.BOOK, 0, msg.get("poolsubmit.info.name"), info));
 
-        // 额度说明
         List<String> quota = new ArrayList<String>();
         List<PoolItem> mine = plugin.getPoolItems().byChannelForDonor(viewer, channel);
         if (plugin.getPoolItems().isAdmin(viewer)) {
-            quota.add("§a管理员不受投稿上限限制。");
-            quota.add("§7当前本页放入：§e" + slots + "§7 格 · §e" + types + "§7 种");
+            quota.addAll(msg.list("poolsubmit.quota.admin", "slots", slots, "types", types));
         } else {
             Set<String> usedTypes = new HashSet<String>();
             for (PoolItem item : mine) {
@@ -139,31 +126,30 @@ public final class PoolSubmitMenu extends BaseMenu {
             afterTypes.addAll(plugin.getPoolItems().typeKeys(content));
             int maxSlots = plugin.getSettings().poolMaxItems;
             int maxTypes = plugin.getSettings().poolMaxTypes;
-            quota.add("§7本渠道已用：§e" + mine.size() + "§7 / " + maxSlots + " 格");
-            quota.add("§7已用种类：§e" + usedTypes.size() + "§7 / " + maxTypes + " 种");
-            quota.add("§7本页放入：§e" + slots + "§7 格 · §e" + types + "§7 种");
-            quota.add((mine.size() + slots > maxSlots || afterTypes.size() > maxTypes ? "§c" : "§7")
-                    + "放入后：§e" + (mine.size() + slots) + "§7 格 · §e" + afterTypes.size() + "§7 种");
-            if (mine.size() + slots > maxSlots || afterTypes.size() > maxTypes) {
-                quota.add("§c超出上限，请减少物品后再确认。");
+            boolean over = mine.size() + slots > maxSlots || afterTypes.size() > maxTypes;
+            quota.addAll(msg.list("poolsubmit.quota.lore", "usedSlots", mine.size(), "maxSlots", maxSlots,
+                    "usedTypes", usedTypes.size(), "maxTypes", maxTypes, "slots", slots, "types", types,
+                    "afterSlots", mine.size() + slots, "afterTypes", afterTypes.size()));
+            if (over) {
+                quota.add(msg.get("poolsubmit.quota.over"));
             }
         }
-        put(37, Icons.make(Material.PAPER, 0, "§7投稿额度", quota.toArray(new String[0])));
+        put(37, Icons.make(Material.PAPER, 0, msg.get("poolsubmit.quota.name"), quota));
 
         List<String> confirm = new ArrayList<String>();
-        confirm.add("§7点击后把上方每个格子作为一个独立奖池物品。");
+        confirm.add(msg.get("poolsubmit.confirm.lore.tip"));
         if (slots == 0) {
-            confirm.add("§c还没有放入物品。");
+            confirm.add(msg.get("poolsubmit.confirm.lore.empty"));
         } else if (selectedTier == null) {
-            confirm.add("§c请先点击档位图标选择档位。");
+            confirm.add(msg.get("poolsubmit.confirm.lore.no_tier"));
         } else {
-            confirm.add("§7将放入：§e" + slots + "§7 格 " + selectedTier.getDisplay() + "§7 档物品。");
-            confirm.add("§7提交后物品进入奖池，编辑区清空。");
+            confirm.add(msg.get("poolsubmit.confirm.lore.ready", "slots", slots, "tier", selectedTier.getDisplay()));
+            confirm.add(msg.get("poolsubmit.confirm.lore.submit_tip"));
         }
-        put(38, Icons.make(Material.EMERALD_BLOCK, 0, "§a确认放入", confirm.toArray(new String[0])));
-        put(40, Icons.make(Material.REDSTONE_BLOCK, 0, "§c取消并退回物品", "§7关闭界面也会自动退回。"));
-        put(42, Icons.make(Material.ARROW, 0, "§7返回奖池投稿中心", "§7物品会自动退回。"));
-        put(49, Icons.close());
+        put(38, Icons.make(Material.EMERALD_BLOCK, 0, msg.get("poolsubmit.confirm.name"), confirm));
+        put(40, Icons.make(Material.REDSTONE_BLOCK, 0, msg.get("poolsubmit.cancel.name"), msg.list("poolsubmit.cancel.lore")));
+        put(42, Icons.make(Material.ARROW, 0, msg.get("poolsubmit.back.name"), msg.list("poolsubmit.back.lore")));
+        put(49, Icons.close(msg));
     }
 
     @Override
@@ -187,7 +173,7 @@ public final class PoolSubmitMenu extends BaseMenu {
         if (raw >= TIER_START && raw < TIER_START + Tier.values().length) {
             Tier tier = Tier.values()[raw - TIER_START];
             if (!plugin.getPoolItems().canUseTier(channel, tier)) {
-                viewer.sendMessage(Text.c("&c[奖池投稿] 大乐透池只能选择 SSR / S / A / B 档。"));
+                viewer.sendMessage(plugin.getMessages().get("poolsubmit.msg.tier_disabled"));
                 return;
             }
             selectedTier = tier;
@@ -235,6 +221,7 @@ public final class PoolSubmitMenu extends BaseMenu {
         if (settled) {
             return;
         }
+        Messages msg = plugin.getMessages();
         List<ItemStack> content = content();
         ItemStack cursor = event.getCursor();
         boolean hasCursor = cursor != null && cursor.getType() != Material.AIR;
@@ -242,23 +229,23 @@ public final class PoolSubmitMenu extends BaseMenu {
             content.add(cursor);
         }
         if (content.isEmpty()) {
-            viewer.sendMessage(Text.c("&c[奖池投稿] 还没有放入物品，先把物品放进上面的格子吧。"));
+            viewer.sendMessage(msg.get("poolsubmit.msg.empty"));
             return;
         }
         if (selectedTier == null) {
-            viewer.sendMessage(Text.c("&c[奖池投稿] 请先点击对应档位的虚拟物品选择档位，例如「SSR 档 · 权重 2%」。"));
+            viewer.sendMessage(msg.get("poolsubmit.msg.no_tier"));
             return;
         }
         List<PoolItem> created;
         try {
             created = plugin.getPoolItems().submit(viewer, channel, selectedTier, content);
         } catch (IllegalArgumentException ex) {
-            viewer.sendMessage(Text.c("&c[奖池投稿] " + ex.getMessage()));
+            viewer.sendMessage(msg.get("poolsubmit.msg.failed_reason", "reason", ex.getMessage()));
             renderControls();
             return;
         } catch (Throwable t) {
             plugin.getLogger().warning("奖池投稿失败: " + t);
-            viewer.sendMessage(Text.c("&c[奖池投稿] 提交失败，请稍后重试或联系管理员。"));
+            viewer.sendMessage(msg.get("poolsubmit.msg.failed_internal"));
             return;
         }
         settled = true;
@@ -272,20 +259,20 @@ public final class PoolSubmitMenu extends BaseMenu {
         int shown = Math.min(4, created.size());
         for (int i = 0; i < shown; i++) {
             if (i > 0) {
-                names.append("、");
+                names.append(msg.get("common.list_sep"));
             }
             names.append(created.get(i).describe());
         }
         if (created.size() > shown) {
-            names.append(" 等 ").append(created.size()).append(" 格");
+            names.append(msg.get("common.more_items", "count", created.size() - shown));
         }
-        String quotaText = plugin.getPoolItems().isAdmin(viewer) ? "管理员不受上限限制"
-                : "本渠道已用 " + plugin.getPoolItems().byChannelForDonor(viewer, channel).size()
-                        + "/" + plugin.getSettings().poolMaxItems + " 格";
-        viewer.sendMessage(Text.c("&a[奖池投稿] 已放入&e" + PoolItemService.channelLabel(channel) + "&a：&e"
-                + created.size() + "&a 格 " + selectedTier.getDisplay() + "&a 档物品，预计命中率约 &e"
-                + PoolItemService.formatPercent(plugin.getPoolItems().probability(created.get(0)))
-                + "&a；物品：&f" + names + "&a；" + quotaText + "。"));
+        String quotaText = plugin.getPoolItems().isAdmin(viewer) ? msg.get("poolsubmit.success.quota_admin")
+                : msg.get("poolsubmit.success.quota", "used", plugin.getPoolItems().byChannelForDonor(viewer, channel).size(),
+                        "max", plugin.getSettings().poolMaxItems);
+        viewer.sendMessage(msg.get("poolsubmit.success.msg", "channel", plugin.getPoolItems().channelLabel(channel),
+                "slots", created.size(), "tier", selectedTier.getDisplay(),
+                "chance", PoolItemService.formatPercent(plugin.getPoolItems().probability(created.get(0))),
+                "items", names.toString(), "quota", quotaText));
         new PoolListMenu(plugin, viewer, channel, 0).open();
     }
 
@@ -302,6 +289,7 @@ public final class PoolSubmitMenu extends BaseMenu {
     }
 
     private void giveBack(List<ItemStack> items) {
+        Messages msg = plugin.getMessages();
         int dropped = 0;
         for (ItemStack stack : items) {
             HashMap<Integer, ItemStack> left = viewer.getInventory().addItem(stack);
@@ -314,7 +302,7 @@ public final class PoolSubmitMenu extends BaseMenu {
         }
         viewer.updateInventory();
         if (dropped > 0) {
-            viewer.sendMessage(Text.c("&e[奖池投稿] 背包满了，有 &f" + dropped + "&e 个物品掉在你旁边。"));
+            viewer.sendMessage(msg.get("poolsubmit.msg.backpack_full", "count", dropped));
         }
     }
 
@@ -325,7 +313,7 @@ public final class PoolSubmitMenu extends BaseMenu {
         settled = true;
         giveBack(takeContent());
         if (message) {
-            viewer.sendMessage(Text.c("&e[奖池投稿] 已取消投稿，物品已退回。"));
+            viewer.sendMessage(plugin.getMessages().get("poolsubmit.msg.cancelled"));
         }
         viewer.closeInventory();
     }
@@ -337,7 +325,7 @@ public final class PoolSubmitMenu extends BaseMenu {
         }
         settled = true;
         giveBack(takeContent());
-        viewer.sendMessage(Text.c("&e[奖池投稿] 已关闭投稿界面，物品已退回。"));
+        viewer.sendMessage(plugin.getMessages().get("poolsubmit.msg.closed"));
     }
 
     /** 关服或玩家退出时由插件调用：退回编辑区与光标上的物品。 */

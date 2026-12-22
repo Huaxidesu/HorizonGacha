@@ -1,5 +1,6 @@
 package dev.dsmnh.horizon.gacha.gui;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.bukkit.Material;
@@ -8,6 +9,7 @@ import org.bukkit.inventory.ItemStack;
 
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
 import dev.dsmnh.horizon.gacha.data.RedEnvelope;
+import dev.dsmnh.horizon.gacha.util.Messages;
 import dev.dsmnh.horizon.gacha.util.TimeText;
 
 /** 我的红包：我塞出的、我抢过的，都可以在这里点进详情。 */
@@ -19,12 +21,13 @@ public final class MyEnvelopesMenu extends BaseMenu {
     private int page;
 
     public MyEnvelopesMenu(HorizonGachaPlugin plugin, org.bukkit.entity.Player viewer, int page) {
-        super(plugin, viewer, "§b我的红包");
+        super(plugin, viewer, plugin.getMessages().get("myenv.title"));
         this.page = page;
         render();
     }
 
     private void render() {
+        Messages msg = plugin.getMessages();
         for (int i = 0; i < SIZE; i++) {
             put(i, Icons.border());
         }
@@ -36,55 +39,58 @@ public final class MyEnvelopesMenu extends BaseMenu {
         if (page < 0) {
             page = 0;
         }
-        put(4, Icons.make(Material.BOOK, 0, "§b我的红包",
-                "§7共 §e" + all.size() + "§7 条与我有关的红包记录。",
-                "§7在这里也能查看自己抢到的东西。"));
+        put(4, Icons.make(Material.BOOK, 0, msg.get("myenv.header.name"), msg.list("myenv.header.lore", "total", all.size())));
         if (all.isEmpty()) {
-            put(22, Icons.make(Material.PAPER, 0, "§7还没有红包记录",
-                    "§7去 §6塞红包§7 发一个，或去 §a抢红包§7 试试手气~"));
+            put(22, Icons.make(Material.PAPER, 0, msg.get("myenv.empty.name"), msg.list("myenv.empty.lore")));
         } else {
             int start = page * PAGE_SIZE;
             for (int i = 0; i < PAGE_SIZE && start + i < all.size(); i++) {
                 put(LIST_START + i, icon(all.get(start + i)));
             }
         }
-        put(45, Icons.arrow());
+        put(45, Icons.arrow(msg));
         if (page > 0) {
-            put(48, Icons.prev());
+            put(48, Icons.prev(msg));
         }
-        put(49, Icons.make(Material.PAPER, 0, "§7第 §e" + (page + 1) + "§7 / §e" + pages + "§7 页",
-                "§7共 §e" + all.size() + "§7 条红包记录"));
+        put(49, Icons.make(Material.PAPER, 0, msg.get("myenv.page.name", "page", page + 1, "pages", pages),
+                msg.list("myenv.page.lore", "total", all.size())));
         if (page + 1 < pages) {
-            put(50, Icons.next());
+            put(50, Icons.next(msg));
         }
-        put(53, Icons.refresh());
+        put(53, Icons.refresh(msg));
     }
 
     private ItemStack icon(RedEnvelope env) {
+        Messages msg = plugin.getMessages();
         long now = System.currentTimeMillis();
         String uid = viewer.getUniqueId().toString();
         boolean creator = env.isCreator(uid);
         boolean claimed = env.hasClaimed(uid);
         Material material = creator ? Material.GOLD_INGOT : Material.WOOL;
         int data = creator ? 0 : 14;
+        String mode = msg.get(env.lucky ? "red.packet.lucky" : "red.packet.equal");
         String title;
         if (creator && claimed) {
-            title = "§6我塞的 §7· §a我也抢到了 §f" + env.creatorName + "§7 的" + (env.lucky ? "拼手气" : "平分") + "红包";
+            title = msg.get("myenv.icon.title.creator_claimed", "creator", env.creatorName, "mode", mode);
         } else if (creator) {
-            title = "§6我塞的" + (env.lucky ? "拼手气" : "平分") + "红包 §7#" + env.id;
+            title = msg.get("myenv.icon.title.creator", "mode", mode, "id", env.id);
         } else {
-            title = "§f我抢过 §7· §f" + env.creatorName + "§7 的" + (env.lucky ? "拼手气" : "平分") + "红包";
+            title = msg.get("myenv.icon.title.claimed", "creator", env.creatorName, "mode", mode);
         }
-        java.util.ArrayList<String> lore = new java.util.ArrayList<String>();
-        lore.add("§7状态：§e" + env.statusText(now) + (env.closed ? "" : " §7· §e剩余 " + TimeText.mmss(env.expiresAt - now)));
-        lore.add("§7共 §e" + env.totalShares() + "§7 份 / 已抢 §e" + env.claimedCount() + "§7 份 · 未领件数 §e" + env.remainingUnits());
+        List<String> lore = new ArrayList<String>();
+        String status = msg.get(env.statusKey(now)) + (env.closed ? "" : msg.get("myenv.icon.lore.left_suffix",
+                "left", TimeText.mmss(env.expiresAt - now)));
+        lore.add(msg.get("myenv.icon.lore.status", "status", status));
+        lore.add(msg.get("myenv.icon.lore.counts", "shares", env.totalShares(), "claimed", env.claimedCount(),
+                "remainingUnits", env.remainingUnits()));
         RedEnvelope.Share mine = claimed ? env.claimOf(uid) : null;
         if (mine != null) {
-            lore.add("§7我抢到：§f" + (mine.summary == null || mine.summary.isEmpty() ? "（记录缺失）" : mine.summary));
+            lore.add(msg.get("myenv.icon.lore.mine", "summary",
+                    mine.summary == null || mine.summary.isEmpty() ? msg.get("envdetail.share.missing") : mine.summary));
         }
-        lore.add("§7创建：§e" + TimeText.dateTime(env.createdAt));
-        lore.add("§e点击查看详情");
-        return Icons.make(material, data, title, lore.toArray(new String[lore.size()]));
+        lore.add(msg.get("myenv.icon.lore.created", "time", TimeText.dateTime(env.createdAt)));
+        lore.add(msg.get("myenv.icon.lore.click"));
+        return Icons.make(material, data, title, lore);
     }
 
     @Override

@@ -38,6 +38,12 @@ redpacket:
   broadcast-create: true
   broadcast-claim: true
 
+messages:
+  # 文案风格：whale = 鲸鱼娘文案（默认）；neutral = 中性说明文案。
+  # 插件会把 messages/whale.yml 与 messages/neutral.yml 写到数据目录，可直接编辑；
+  # 也可以复制一份自定义文件并在此填写对应名称。
+  style: "whale"
+
 pool-items:
   # 每个玩家在每个渠道（抽卡池 / 大乐透池 / 红包分开计算）最多占用的格子数
   max-items-per-player: 2048

@@ -10,7 +10,7 @@ import org.bukkit.event.player.AsyncPlayerChatEvent;
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
 
 /**
- * 从服务器日志读取聊天并监听「抽卡」「参加」「排行榜」等关键词。
+ * 监听聊天关键词「抽卡」「参加」「抢红包」「排行榜」等。
  * Bukkit 侧改为监听 AsyncPlayerChatEvent，再切回主线程操作数据与发奖。
  *
  * 注意：AEMobile 手机端聊天走自定义网络通道，不触发 AsyncPlayerChatEvent，
@@ -38,7 +38,8 @@ public final class ChatListener implements Listener {
                 || compact.equals("欧皇榜");
         final boolean self = compact.equals("抽卡");
         final boolean join = compact.equals("参加");
-        if (!self && !join && !rank) {
+        final boolean grab = compact.equals("抢红包");
+        if (!self && !join && !rank && !grab) {
             return;
         }
         Bukkit.getScheduler().runTask(plugin, new Runnable() {
@@ -52,6 +53,8 @@ public final class ChatListener implements Listener {
                         plugin.getGacha().selfDraw(player);
                     } else if (join) {
                         plugin.getLottery().join(player);
+                    } else if (grab) {
+                        plugin.getRedEnvelopes().claimAny(player);
                     } else {
                         plugin.getBoard().broadcast();
                     }

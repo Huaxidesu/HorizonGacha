@@ -28,6 +28,7 @@ public final class PlayerListener implements Listener {
         try {
             plugin.getRedEnvelopes().deliverPendingRefunds(player);
             plugin.getPoolItems().deliverPending(player);
+            plugin.getLottery().deliverPendingAwards(player);
             if (plugin.getGroup() != null) {
                 plugin.getGroup().heartbeatNow();
             }
@@ -42,7 +43,7 @@ public final class PlayerListener implements Listener {
                         return;
                     }
                     if (plugin.getGacha().findTargetPlayer() == player) {
-                        plugin.getGacha().manualApply("登录");
+                        plugin.getGacha().manualApply("gacha.reason.login");
                     }
                 }
             }, 60L);

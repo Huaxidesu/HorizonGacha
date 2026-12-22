@@ -131,6 +131,39 @@ public final class DataStore {
                 plugin.getLogger().warning("读取待退投稿物品失败，已跳过一条: " + ex);
             }
         }
+
+        data.nextLotteryAwardId = y.getLong("lottery-awards.next-id", 1L);
+        for (Map<?, ?> raw : y.getMapList("lottery-awards.list")) {
+            try {
+                GameData.LotteryAward a = new GameData.LotteryAward();
+                a.id = asLong(raw.get("id"), 0L);
+                a.roundNo = (int) asLong(raw.get("round"), 0L);
+                a.playerId = asString(raw.get("player-id"), "");
+                a.playerName = asString(raw.get("player-name"), "");
+                a.prizeType = asString(raw.get("prize-type"), "buff");
+                a.buffTier = asString(raw.get("buff-tier"), "");
+                a.buffId = (int) asLong(raw.get("buff-id"), 0L);
+                a.amplifier = (int) asLong(raw.get("amplifier"), 0L);
+                a.buffName = asString(raw.get("buff-name"), "");
+                a.buffAction = asString(raw.get("buff-action"), "POTION");
+                a.extra = asString(raw.get("extra"), "");
+                a.createdAt = asLong(raw.get("created-at"), 0L);
+                String encoded = asString(raw.get("item"), "");
+                if (!encoded.isEmpty()) {
+                    a.item = ItemCodec.decode(encoded);
+                }
+                if (a.prizeType.equals("item") && a.item == null) {
+                    plugin.getLogger().warning("读取大乐透待发奖励 #" + a.id + " 失败：物品数据无法还原");
+                    continue;
+                }
+                data.lotteryAwards.add(a);
+                if (a.id >= data.nextLotteryAwardId) {
+                    data.nextLotteryAwardId = a.id + 1L;
+                }
+            } catch (Exception ex) {
+                plugin.getLogger().warning("读取大乐透待发奖励失败，已跳过一条: " + ex);
+            }
+        }
     }
 
     private PoolItem loadPoolItem(Map<?, ?> m) throws Exception {
@@ -287,6 +320,33 @@ public final class DataStore {
             }
         }
         y.set("pool-items.pending", pendingList);
+
+        y.set("lottery-awards.next-id", data.nextLotteryAwardId);
+        List<Map<String, Object>> awardList = new ArrayList<Map<String, Object>>();
+        for (GameData.LotteryAward a : data.lotteryAwards) {
+            try {
+                Map<String, Object> m = new LinkedHashMap<String, Object>();
+                m.put("id", a.id);
+                m.put("round", a.roundNo);
+                m.put("player-id", a.playerId);
+                m.put("player-name", a.playerName);
+                m.put("prize-type", a.prizeType);
+                m.put("buff-tier", a.buffTier);
+                m.put("buff-id", a.buffId);
+                m.put("amplifier", a.amplifier);
+                m.put("buff-name", a.buffName);
+                m.put("buff-action", a.buffAction);
+                m.put("extra", a.extra);
+                m.put("created-at", a.createdAt);
+                if (a.item != null) {
+                    m.put("item", ItemCodec.encode(a.item));
+                }
+                awardList.add(m);
+            } catch (Exception ex) {
+                plugin.getLogger().severe("大乐透待发奖励 #" + a.id + " 序列化失败: " + ex);
+            }
+        }
+        y.set("lottery-awards.list", awardList);
 
         try {
             if (!file.getParentFile().exists() && !file.getParentFile().mkdirs()) {

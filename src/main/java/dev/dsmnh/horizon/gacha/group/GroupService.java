@@ -30,9 +30,10 @@ import dev.dsmnh.horizon.gacha.model.BuffPool;
 import dev.dsmnh.horizon.gacha.model.DrawOutcome;
 import dev.dsmnh.horizon.gacha.model.Tier;
 import dev.dsmnh.horizon.gacha.service.PoolItemService;
+import dev.dsmnh.horizon.gacha.util.ChatButtons;
 import dev.dsmnh.horizon.gacha.util.ItemCodec;
 import dev.dsmnh.horizon.gacha.util.ItemText;
-import dev.dsmnh.horizon.gacha.util.Text;
+import dev.dsmnh.horizon.gacha.util.Messages;
 import dev.dsmnh.horizon.gacha.util.TimeText;
 
 /** 群组模式：MySQL 共享奖池、群组大乐透、跨服公告与发奖队列。 */
@@ -332,15 +333,15 @@ public final class GroupService {
         db.transaction(new GroupDatabase.SqlFunction<Void>() {
             @Override
             public Void apply(Connection c) throws Exception {
-                List<String> payloads = new ArrayList<String>();
-                try (PreparedStatement ps = c.prepareStatement("SELECT id, payload FROM " + db.table("events")
+                List<String[]> payloads = new ArrayList<String[]>();
+                try (PreparedStatement ps = c.prepareStatement("SELECT id, event_type, payload FROM " + db.table("events")
                         + " WHERE group_id=? AND id>? ORDER BY id ASC LIMIT 200")) {
                     ps.setString(1, getGroupId());
                     ps.setLong(2, lastEventId);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             long id = rs.getLong(1);
-                            payloads.add(rs.getString(2));
+                            payloads.add(new String[] { rs.getString(2), rs.getString(3) });
                             if (id > newCursor[0]) {
                                 newCursor[0] = id;
                             }
@@ -355,8 +356,14 @@ public final class GroupService {
                         upd.executeUpdate();
                     }
                 }
-                for (String payload : payloads) {
+                for (String[] event : payloads) {
+                    String type = event[0] == null ? "" : event[0];
+                    String payload = event[1];
                     if (payload == null || payload.isEmpty()) {
+                        continue;
+                    }
+                    if ("tellraw".equals(type)) {
+                        ChatButtons.broadcastJson(payload);
                         continue;
                     }
                     for (String line : payload.split("\n")) {
@@ -574,7 +581,7 @@ public final class GroupService {
 
     public String checkQuotaForChannel(Player player, final String channel, List<ItemStack> content) {
         if (!isActive()) {
-            return "群组数据库未连接，暂时不能投稿";
+            return plugin.getMessages().get("pool.error.db_unavailable");
         }
         if (plugin.getPoolItems().isAdmin(player)) {
             return null;
@@ -600,16 +607,16 @@ public final class GroupService {
                     return null;
                 }
             });
-            return plugin.getPoolItems().checkQuota(player, count[0], types, content, PoolItemService.channelLabel(channel));
+            return plugin.getPoolItems().checkQuota(player, count[0], types, content, plugin.getPoolItems().channelLabel(channel));
         } catch (Throwable t) {
             logError("检查群组投稿额度失败", t);
-            return "群组数据库暂时不可用，请稍后再试";
+            return plugin.getMessages().get("pool.error.db_failed");
         }
     }
 
     public List<PoolItem> submitPoolItem(final Player donor, final String channel, final Tier tier, final List<ItemStack> clean) {
         if (!isActive()) {
-            throw new IllegalStateException("群组数据库未连接");
+            throw new IllegalStateException(plugin.getMessages().get("pool.error.db_unavailable"));
         }
         final List<PoolItem> created = new ArrayList<PoolItem>();
         try {
@@ -645,7 +652,7 @@ public final class GroupService {
                                 }
                             }
                         }
-                        String err = plugin.getPoolItems().checkQuota(donor, existing, types, clean, PoolItemService.channelLabel(channel));
+                        String err = plugin.getPoolItems().checkQuota(donor, existing, types, clean, plugin.getPoolItems().channelLabel(channel));
                         if (err != null) {
                             throw new IllegalArgumentException(err);
                         }
@@ -683,21 +690,25 @@ public final class GroupService {
                             created.add(item);
                         }
                     }
+                    Messages msg = plugin.getMessages();
                     StringBuilder names = new StringBuilder();
                     int shown = Math.min(4, created.size());
                     for (int i = 0; i < shown; i++) {
                         if (i > 0) {
-                            names.append("、");
+                            names.append(msg.get("common.list_sep"));
                         }
                         names.append(created.get(i).describe());
                     }
                     if (created.size() > shown) {
-                        names.append(" 等 ").append(created.size()).append(" 格");
+                        names.append(msg.get("common.more_items", "count", created.size() - shown));
                     }
-                    String payload = "§6[奖池投稿] §f" + donor.getName() + " §7向§e"
-                            + PoolItemService.channelLabel(channel) + "§7投放了 §e" + created.size() + "§7 格 "
-                            + tier.getDisplay() + "§7 档物品：§f" + names + "§7。输入 §e/ck§7 查看奖池";
-                    writeEvent(c, "pool_submit", payload);
+                    boolean lottery = PoolItemService.isLotteryChannel(channel);
+                    String text = msg.get(lottery ? "pool.broadcast.lottery" : "pool.broadcast.gacha",
+                            "player", donor.getName(), "channel", plugin.getPoolItems().channelLabel(channel),
+                            "slots", created.size(), "tier", tier.getDisplay(), "items", names.toString());
+                    String payload = ChatButtons.json(text, msg.get(lottery ? "button.join" : "button.draw"),
+                            lottery ? "/参加" : "/抽卡");
+                    writeEvent(c, "tellraw", payload);
                     return null;
                 }
             });
@@ -705,7 +716,7 @@ public final class GroupService {
             throw ex;
         } catch (Throwable t) {
             plugin.getLogger().warning("群组投稿失败: " + t);
-            throw new IllegalStateException("群组数据库操作失败，请稍后重试", t);
+            throw new IllegalStateException(plugin.getMessages().get("pool.error.db_failed"), t);
         }
         return created;
     }
@@ -743,8 +754,9 @@ public final class GroupService {
     }
 
     public String withdrawPoolItem(Player player, long id) {
+        Messages msg = plugin.getMessages();
         if (!isActive()) {
-            return "群组数据库未连接，请稍后再试";
+            return msg.get("pool.error.db_unavailable");
         }
         try {
             final PoolItem[] removed = new PoolItem[1];
@@ -753,20 +765,20 @@ public final class GroupService {
                 public String apply(Connection c) throws Exception {
                     PoolItem item = readActiveForUpdate(c, id);
                     if (item == null) {
-                        return "找不到这条投稿，可能已被抽中或撤回";
+                        return msg.get("pool.error.not_found");
                     }
                     if (!player.getUniqueId().toString().equals(item.donorId)) {
-                        return "这不是你的投稿";
+                        return msg.get("pool.error.not_yours");
                     }
                     try (PreparedStatement upd = c.prepareStatement("UPDATE " + db.table("pool_items") + " SET status='withdrawn', claimed_at=? WHERE group_id=? AND id=? AND status='active'")) {
                         upd.setLong(1, System.currentTimeMillis());
                         upd.setString(2, getGroupId());
                         upd.setLong(3, id);
                         if (upd.executeUpdate() != 1) {
-                            return "找不到这条投稿，可能已被抽中或撤回";
+                            return msg.get("pool.error.not_found");
                         }
                     }
-                    insertRefundAward(c, item, "撤回投稿", System.currentTimeMillis());
+                    insertRefundAward(c, item, msg.get("pool.reason.withdraw"), System.currentTimeMillis());
                     removed[0] = item;
                     return null;
                 }
@@ -776,11 +788,11 @@ public final class GroupService {
             }
             deliverPendingAwards(player);
             PoolItem item = removed[0];
-            player.sendMessage(Text.c("&a[奖池投稿] 已撤回 " + item.tier.getDisplay() + " &f" + item.describe() + "&a，物品已退回。"));
+            player.sendMessage(msg.get("pool.withdraw.success", "tier", item.tier.getDisplay(), "item", item.describe()));
             return null;
         } catch (Throwable t) {
             logError("群组撤回投稿失败", t);
-            return "群组数据库操作失败，请稍后再试";
+            return msg.get("pool.error.db_failed");
         }
     }
 
@@ -805,7 +817,7 @@ public final class GroupService {
                             return null;
                         }
                     }
-                    insertRefundAward(c, item, "管理员下架", System.currentTimeMillis());
+                    insertRefundAward(c, item, plugin.getMessages().get("pool.reason.admin_remove"), System.currentTimeMillis());
                     return item;
                 }
             });
@@ -842,8 +854,8 @@ public final class GroupService {
                             return false;
                         }
                     }
-                    String payload = "§b[鲸鱼娘]§r §7杂鱼 §f" + winner.getName() + " §7抽中 §e"
-                            + card.donorName + " §7投稿的 " + card.tier.getDisplay() + " §f" + card.describe() + "§7！";
+                    String payload = plugin.getMessages().get("pool.broadcast.won", "winner", winner.getName(),
+                            "donor", card.donorName, "tier", card.tier.getDisplay(), "item", card.describe());
                     writeEvent(c, "pool_won", payload);
                     return true;
                 }
@@ -880,6 +892,7 @@ public final class GroupService {
             for (AwardRow row : rows) {
                 tryDeliverAward(row, player);
             }
+            notifyLotteryResults(System.currentTimeMillis());
         } catch (Throwable t) {
             logError("读取待发奖励失败", t);
         }
@@ -959,11 +972,12 @@ public final class GroupService {
     }
 
     private void deliverAwardPayload(AwardRow row, Player player) throws Exception {
+        Messages msg = plugin.getMessages();
         if ("refund".equals(row.awardType)) {
             ItemStack item = decodeBlob(row.itemBlob);
             if (item != null) {
                 plugin.getPoolItems().giveItem(player, item);
-                player.sendMessage(Text.c("&e[奖池投稿] 已退回你之前投稿的物品：" + ItemText.describe(item)));
+                player.sendMessage(msg.get("pool.refund.delivered", "item", ItemText.describe(item)));
             }
             return;
         }
@@ -972,9 +986,9 @@ public final class GroupService {
             if (item != null) {
                 plugin.getPoolItems().giveItem(player, item);
                 Tier tier = Tier.valueOf(row.tier);
-                plugin.getGacha().recordGroupCardAward(player, tier, item, row.extra == null ? "" : row.extra, "大乐透");
-                player.sendMessage(Text.c("&a[大乐透] 你获得了 " + tier.getDisplay() + " &f" + ItemText.describe(item)
-                        + "&a（" + (row.extra == null ? "" : row.extra) + " 投稿）！"));
+                plugin.getGacha().recordGroupCardAward(player, tier, item, row.extra == null ? "" : row.extra, msg.get("lottery.reason.normal"));
+                player.sendMessage(msg.get("lottery.award.item", "tier", tier.getDisplay(), "item", ItemText.describe(item),
+                        "donor", row.extra == null ? "" : row.extra));
             }
             return;
         }
@@ -982,13 +996,12 @@ public final class GroupService {
             Tier tier = Tier.valueOf(row.tier);
             BuffPick.Action action = BuffPick.Action.valueOf(row.buffAction);
             BuffPick pick = new BuffPick(row.buffId, row.amplifier, row.buffName, tier, action);
-            plugin.getGacha().grantOutcome(player, new DrawOutcome(pick, null), "大乐透", false, false);
+            plugin.getGacha().grantOutcome(player, new DrawOutcome(pick, null), msg.get("lottery.reason.normal"), false, false);
             return;
         }
         if ("lottery_warp".equals(row.awardType)) {
             plugin.getGacha().dispatch("thaumcraft warp " + player.getName() + " set 0 ALL");
-            player.sendMessage(Text.c("&d[大乐透] ★ 天选之人 ★ §b诶嘿~§r 杂鱼你就是本期的天选之人！"
-                    + "§a本姑娘大发慈悲，把你身上的扭曲全清了§r，§c还不快感恩戴德~♡§r"));
+            player.sendMessage(msg.get("lottery.reward.warp_private"));
         }
     }
 
@@ -1217,17 +1230,18 @@ public final class GroupService {
     }
 
     public String lotteryPhase(long now) {
+        Messages msg = plugin.getMessages();
         LotteryRound r = getCurrentRound(now);
         if (r == null) {
-            return "未初始化";
+            return msg.get("lottery.phase.uninit");
         }
         if (now >= r.endAt) {
-            return "待开奖";
+            return msg.get("lottery.phase.pending");
         }
         if (now < r.startAt) {
-            return "等待报名";
+            return msg.get("lottery.phase.waiting");
         }
-        return "报名中";
+        return msg.get("lottery.phase.signup");
     }
 
     public int lotterySlotCount(long now) {
@@ -1272,9 +1286,46 @@ public final class GroupService {
         return r == null ? 0 : lotteryEnteredCount(r.roundNo);
     }
 
+    public long currentLotteryStart() {
+        LotteryRound r = getCurrentRound(System.currentTimeMillis());
+        return r == null ? 0L : r.startAt;
+    }
+
     public long currentLotteryEnd() {
         LotteryRound r = getCurrentRound(System.currentTimeMillis());
         return r == null ? 0L : r.endAt;
+    }
+
+    public List<String> currentLotteryEnteredNames() {
+        List<String> out = new ArrayList<String>();
+        if (!isActive()) {
+            return out;
+        }
+        final LotteryRound r = getCurrentRound(System.currentTimeMillis());
+        if (r == null) {
+            return out;
+        }
+        try {
+            return db.query(new GroupDatabase.SqlFunction<List<String>>() {
+                @Override
+                public List<String> apply(Connection c) throws Exception {
+                    List<String> names = new ArrayList<String>();
+                    try (PreparedStatement ps = c.prepareStatement("SELECT player_name FROM " + db.table("lottery_entries") + " WHERE group_id=? AND round_no=? ORDER BY entered_at ASC")) {
+                        ps.setString(1, getGroupId());
+                        ps.setInt(2, r.roundNo);
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                names.add(rs.getString(1));
+                            }
+                        }
+                    }
+                    return names;
+                }
+            });
+        } catch (Throwable t) {
+            logError("读取群组大乐透报名名单失败", t);
+            return out;
+        }
     }
 
     public long lotteryNextStart(long now) {
@@ -1286,15 +1337,16 @@ public final class GroupService {
     }
 
     public String lotteryStatusLine(long now) {
+        Messages msg = plugin.getMessages();
         LotteryRound r = getCurrentRound(now);
         if (r == null) {
-            return "§6[ckadmin] 群组大乐透尚未初始化";
+            return msg.get("lottery.admin.uninit");
         }
         int entered = lotteryEnteredCount(r.roundNo);
         int slots = Math.max(plugin.getSettings().lotteryMinSlots, entered * plugin.getSettings().lotterySlotsPerEntry);
-        return "§6[ckadmin] 大乐透第 " + r.roundNo + " 期 | " + lotteryPhase(now) + " | 报名 " + entered
-                + " 人 | 开奖 " + TimeText.clock(r.endAt) + " | 预计名额 " + slots
-                + " (保底" + plugin.getSettings().lotteryMinSlots + ") | 下期 " + TimeText.clockShort(lotteryNextStart(now)) + "§r";
+        return msg.get("lottery.status_line", "round", r.roundNo, "phase", lotteryPhase(now), "joined", entered,
+                "end", TimeText.clock(r.endAt), "slots", slots, "min", plugin.getSettings().lotteryMinSlots,
+                "next", TimeText.clockShort(lotteryNextStart(now)));
     }
 
     public boolean hasJoinedLottery(final Player player) {
@@ -1323,20 +1375,20 @@ public final class GroupService {
     }
 
     public boolean joinLottery(final Player player) {
+        Messages msg = plugin.getMessages();
         if (!isActive()) {
-            player.sendMessage(Text.c("&c[大乐透] 群组数据库暂时不可用，请稍后再试。"));
+            player.sendMessage(msg.get("lottery.join.db_unavailable"));
             return false;
         }
         long now = System.currentTimeMillis();
         final LotteryRound r = getCurrentRound(now);
         if (r == null) {
-            player.sendMessage(Text.c("&c[大乐透] 群组大乐透尚未初始化。"));
+            player.sendMessage(msg.get("lottery.join.uninit"));
             return false;
         }
         if (now < r.startAt || now >= r.endAt) {
             long nxt = r.startAt > now ? r.startAt : r.startAt + plugin.getSettings().lotteryPeriodMillis();
-            player.sendMessage(Text.c("&e[大乐透] 诶——？现在不在报名期哦杂鱼，连时间都看不清吗？下一期 "
-                    + TimeText.clockShort(nxt) + " 开始，别再错过了~♡"));
+            player.sendMessage(msg.get("lottery.join.not_open", "next", TimeText.clockShort(nxt)));
             return false;
         }
         try {
@@ -1355,28 +1407,22 @@ public final class GroupService {
                 }
             });
             if (rows == 0) {
-                player.sendMessage(Text.c("&e[大乐透] 哼哼~ 杂鱼你已经报名过了，这么贪心是想中两份吗？"
-                        + "可惜本姑娘不给你这个机会~♡"));
+                player.sendMessage(msg.get("lottery.join.already"));
                 return false;
             }
-            player.sendMessage(Text.c("&a[大乐透] 诶嘿~ 报名成功！杂鱼你已入场，" + TimeText.mmss(r.endAt - now)
-                    + " 后开奖，乖乖等着本姑娘临幸吧~♡"));
-            plugin.getGacha().dispatch("title " + player.getName()
-                    + " title {\"text\":\"§a报名成功\",\"color\":\"green\"}");
-            plugin.getGacha().dispatch("title " + player.getName()
-                    + " subtitle {\"text\":\"§e第 " + r.roundNo + " 期大乐透 · 已入场~♡\",\"color\":\"yellow\"}");
+            player.sendMessage(msg.get("lottery.join.success", "left", TimeText.mmss(r.endAt - now)));
+            plugin.getGacha().dispatch("title " + player.getName() + " title " + msg.get("lottery.join.title.json"));
+            plugin.getGacha().dispatch("title " + player.getName() + " subtitle "
+                    + msg.get("lottery.join.subtitle.json", "round", r.roundNo));
             return true;
         } catch (Throwable t) {
             logError("群组大乐透报名失败", t);
-            player.sendMessage(Text.c("&c[大乐透] 报名失败，请稍后再试。"));
+            player.sendMessage(msg.get("lottery.join.failed"));
             return false;
         }
     }
 
-    private String groupPoolText(int joined) {
-        int slots = Math.max(plugin.getSettings().lotteryMinSlots, joined * plugin.getSettings().lotterySlotsPerEntry);
-        return "§f（当前 §e" + joined + "§r §f人参与 · 奖池 §e" + slots + "§r §f条）§r";
-    }
+
 
     public void tickLottery(long now) {
         if (!isActive()) {
@@ -1387,16 +1433,16 @@ public final class GroupService {
             if (r == null || now < r.startAt) {
                 return;
             }
+            Messages msg = plugin.getMessages();
             int joined = lotteryEnteredCount(r.roundNo);
+            int slots = Math.max(plugin.getSettings().lotteryMinSlots, joined * plugin.getSettings().lotterySlotsPerEntry);
             if (!r.announced) {
                 final int roundNo = r.roundNo;
                 boolean won = tryFlag(roundNo, "announced");
                 if (won) {
-                    emitBroadcast("§6★☆ 超 级 大 乐 透 ☆★§r",
-                            "§b[鲸鱼娘]§r 哼哼~ 第 §e" + roundNo + "§r 期大乐透开始咯，"
-                                    + plugin.getSettings().lotteryPeriodHours + " 小时后开奖！不会吧不会吧，还有杂鱼不知道怎么报名？"
-                                    + "在聊天栏打 §e参加§r 或 §e/参加§r 就行啦，本姑娘大发慈悲教你们一次，"
-                                    + "记不住的杂鱼活该错过~♡ " + groupPoolText(joined));
+                    emitBroadcast(msg.get("lottery.open.title"), msg.get("lottery.open.body",
+                            "prefix", msg.get("gacha.prefix"), "round", roundNo,
+                            "hours", plugin.getSettings().lotteryPeriodHours, "joined", joined, "slots", slots));
                 }
             }
             long left = r.endAt - now;
@@ -1406,22 +1452,19 @@ public final class GroupService {
             }
             if (!r.remindHalf && left <= plugin.getSettings().remindHalfSeconds * 1000L) {
                 if (tryFlag(r.roundNo, "remind_half")) {
-                    emitBroadcast("§b[鲸鱼娘]§r 诶——？都三个小时了，第 §e" + r.roundNo + "§r 期大乐透只剩最后 3 小时咯？"
-                            + "还没报名的杂鱼，脑子是纸糊的吗，连 §e参加§r 两个字都不会打？"
-                            + "在聊天栏打出来就能报名啦，本姑娘才没有催你们呢~♡ " + groupPoolText(joined));
+                    emitBroadcast(msg.get("lottery.remind.half.body", "prefix", msg.get("gacha.prefix"),
+                            "round", r.roundNo, "label", msg.get("lottery.remind.half.label"), "joined", joined, "slots", slots));
                 }
                 if (left <= plugin.getSettings().remindLastSeconds * 1000L && !r.remindTen) {
                     if (tryFlag(r.roundNo, "remind_ten")) {
-                        emitBroadcast("§b[鲸鱼娘]§r 哇啊——只剩最后 10 分钟了哦？还没报名的杂鱼该不会要偷偷哭鼻子了吧~ "
-                                + "在聊天栏打 §e参加§r 两个字还能赶上，本姑娘大发慈悲提醒你最后一次，"
-                                + "错过就别怪人家啦~♡ " + groupPoolText(joined));
+                        emitBroadcast(msg.get("lottery.remind.ten.body", "prefix", msg.get("gacha.prefix"),
+                                "round", r.roundNo, "label", msg.get("lottery.remind.ten.label"), "joined", joined, "slots", slots));
                     }
                 }
             } else if (!r.remindTen && left <= plugin.getSettings().remindLastSeconds * 1000L) {
                 if (tryFlag(r.roundNo, "remind_ten")) {
-                    emitBroadcast("§b[鲸鱼娘]§r 哇啊——只剩最后 10 分钟了哦？还没报名的杂鱼该不会要偷偷哭鼻子了吧~ "
-                            + "在聊天栏打 §e参加§r 两个字还能赶上，本姑娘大发慈悲提醒你最后一次，"
-                            + "错过就别怪人家啦~♡ " + groupPoolText(joined));
+                    emitBroadcast(msg.get("lottery.remind.ten.body", "prefix", msg.get("gacha.prefix"),
+                            "round", r.roundNo, "label", msg.get("lottery.remind.ten.label"), "joined", joined, "slots", slots));
                 }
             }
         } catch (Throwable t) {
@@ -1442,19 +1485,22 @@ public final class GroupService {
         });
     }
 
-    private static String outcomeText(DrawOutcome outcome) {
+    private String outcomeText(DrawOutcome outcome) {
+        Messages msg = plugin.getMessages();
         if (outcome.isCard()) {
-            return outcome.card.tier.getLabel() + " " + outcome.card.describe() + "（" + outcome.card.donorName + " 投稿）";
+            return msg.get("lottery.outcome.card", "tier", outcome.card.tier.getDisplay(),
+                    "item", outcome.card.describe(), "donor", outcome.card.donorName);
         }
-        return outcome.pick.tier.getLabel() + " " + outcome.pick.name;
+        return msg.get("lottery.outcome.buff", "tier", outcome.pick.tier.getDisplay(), "name", outcome.pick.name);
     }
 
     public boolean drawLottery(final long now) {
         if (!isActive()) {
             return false;
         }
+        final Messages msg = plugin.getMessages();
         try {
-            return db.transaction(new GroupDatabase.SqlFunction<Boolean>() {
+            boolean ok = db.transaction(new GroupDatabase.SqlFunction<Boolean>() {
                 @Override
                 public Boolean apply(Connection c) throws Exception {
                     LotteryRound r = null;
@@ -1491,10 +1537,8 @@ public final class GroupService {
                     }
                     int joined = entries.size();
                     if (joined == 0) {
-                        emitBroadcastIn(c, "§b[鲸鱼娘]§r §d噗——§r第 §e" + roundNo + "§r 期一只报名的杂鱼都没有？"
-                                + "§c不会吧不会吧§r，连报名都不会，你们这些杂鱼是摆设吗？"
-                                + "§b特等奖「天选之人 · 清空全部扭曲」§r要超过 §e30§r 人才开，"
-                                + "连人都凑不齐，§c哼，本姑娘才不稀罕~♡§r");
+                        emitBroadcastIn(c, msg.get("lottery.draw.empty", "prefix", msg.get("gacha.prefix"),
+                                "round", roundNo, "threshold", plugin.getSettings().lotterySpecialThreshold));
                         try (PreparedStatement ps = c.prepareStatement("UPDATE " + db.table("lottery_rounds") + " SET status='drawn', result_summary='流局' WHERE group_id=? AND round_no=?")) {
                             ps.setString(1, getGroupId());
                             ps.setInt(2, roundNo);
@@ -1505,15 +1549,6 @@ public final class GroupService {
                     }
                     List<BuffPick> hiPool = BuffPool.highTierPool();
                     int slots = Math.max(plugin.getSettings().lotteryMinSlots, joined * plugin.getSettings().lotterySlotsPerEntry);
-                    Set<String> online = new HashSet<String>();
-                    try (PreparedStatement ps = c.prepareStatement("SELECT player_uuid FROM " + db.table("presence") + " WHERE group_id=?")) {
-                        ps.setString(1, getGroupId());
-                        try (ResultSet rs = ps.executeQuery()) {
-                            while (rs.next()) {
-                                online.add(rs.getString(1));
-                            }
-                        }
-                    }
                     String[] drawn = new String[slots];
                     for (int i = 0; i < slots; i++) {
                         drawn[i] = entries.get(random.nextInt(entries.size())).getKey();
@@ -1542,12 +1577,11 @@ public final class GroupService {
                     Map<String, List<DrawOutcome>> wins = new LinkedHashMap<String, List<DrawOutcome>>();
                     for (Map.Entry<String, Integer> ce : counts.entrySet()) {
                         String who = ce.getKey();
-                        boolean isOnline = online.contains(who);
                         List<DrawOutcome> picks = new ArrayList<DrawOutcome>();
                         wins.put(who, picks);
                         for (int i = 0; i < ce.getValue(); i++) {
                             DrawOutcome outcome;
-                            if (isOnline && !cardPool.isEmpty()) {
+                            if (!cardPool.isEmpty()) {
                                 int idx = random.nextInt(hiPool.size() + cardPool.size());
                                 if (idx < hiPool.size()) {
                                     outcome = new DrawOutcome(hiPool.get(idx), null);
@@ -1559,79 +1593,69 @@ public final class GroupService {
                                 outcome = new DrawOutcome(hiPool.get(random.nextInt(hiPool.size())), null);
                             }
                             picks.add(outcome);
-                            if (isOnline) {
-                                if (outcome.isCard()) {
-                                    PoolItem card = outcome.card;
-                                    try (PreparedStatement upd = c.prepareStatement("UPDATE " + db.table("pool_items") + " SET status='claimed', claimed_by_uuid=?, claimed_by_name=?, claimed_server=?, claimed_at=?, claim_token=? WHERE group_id=? AND id=? AND status='active'")) {
-                                        upd.setString(1, who);
-                                        upd.setString(2, nameById.get(who));
-                                        upd.setString(3, getServerId());
-                                        upd.setLong(4, now);
-                                        upd.setString(5, UUID.randomUUID().toString());
-                                        upd.setString(6, getGroupId());
-                                        upd.setLong(7, card.id);
-                                        upd.executeUpdate();
-                                    }
-                                    try (PreparedStatement ins = c.prepareStatement("INSERT INTO " + db.table("awards")
-                                            + "(group_id, award_type, player_uuid, player_name, item_blob, type_key, tier, total_units, extra, reason, status, created_at, source_id) VALUES(?, 'lottery_item', ?,?,?,?,?,?,?, '大乐透', 'pending', ?, ?)")) {
-                                        ins.setString(1, getGroupId());
-                                        ins.setString(2, who);
-                                        ins.setString(3, nameById.get(who));
-                                        ins.setBytes(4, ItemCodec.encode(card.item).getBytes(StandardCharsets.UTF_8));
-                                        ins.setString(5, plugin.getPoolItems().typeKey(card.item));
-                                        ins.setString(6, card.tier.name());
-                                        ins.setInt(7, card.item.getAmount());
-                                        ins.setString(8, card.donorName);
-                                        ins.setLong(9, now);
-                                        ins.setLong(10, card.id);
-                                        ins.executeUpdate();
-                                    }
-                                } else {
-                                    BuffPick pick = outcome.pick;
-                                    try (PreparedStatement ins = c.prepareStatement("INSERT INTO " + db.table("awards")
-                                            + "(group_id, award_type, player_uuid, player_name, tier, buff_id, amplifier, buff_name, buff_action, reason, status, created_at) VALUES(?, 'lottery_buff', ?,?,?,?,?,?,?, '大乐透', 'pending', ?)")) {
-                                        ins.setString(1, getGroupId());
-                                        ins.setString(2, who);
-                                        ins.setString(3, nameById.get(who));
-                                        ins.setString(4, pick.tier.name());
-                                        ins.setInt(5, pick.potionId);
-                                        ins.setInt(6, pick.amplifier);
-                                        ins.setString(7, pick.name);
-                                        ins.setString(8, pick.action.name());
-                                        ins.setLong(9, now);
-                                        ins.executeUpdate();
-                                    }
+                            if (outcome.isCard()) {
+                                PoolItem card = outcome.card;
+                                try (PreparedStatement upd = c.prepareStatement("UPDATE " + db.table("pool_items") + " SET status='claimed', claimed_by_uuid=?, claimed_by_name=?, claimed_server=?, claimed_at=?, claim_token=? WHERE group_id=? AND id=? AND status='active'")) {
+                                    upd.setString(1, who);
+                                    upd.setString(2, nameById.get(who));
+                                    upd.setString(3, getServerId());
+                                    upd.setLong(4, now);
+                                    upd.setString(5, UUID.randomUUID().toString());
+                                    upd.setString(6, getGroupId());
+                                    upd.setLong(7, card.id);
+                                    upd.executeUpdate();
+                                }
+                                try (PreparedStatement ins = c.prepareStatement("INSERT INTO " + db.table("awards")
+                                        + "(group_id, award_type, player_uuid, player_name, item_blob, type_key, tier, total_units, extra, reason, status, created_at, source_id) VALUES(?, 'lottery_item', ?,?,?,?,?,?,?,?, 'pending', ?, ?)")) {
+                                    ins.setString(1, getGroupId());
+                                    ins.setString(2, who);
+                                    ins.setString(3, nameById.get(who));
+                                    ins.setBytes(4, ItemCodec.encode(card.item).getBytes(StandardCharsets.UTF_8));
+                                    ins.setString(5, plugin.getPoolItems().typeKey(card.item));
+                                    ins.setString(6, card.tier.name());
+                                    ins.setInt(7, card.item.getAmount());
+                                    ins.setString(8, card.donorName);
+                                    ins.setString(9, msg.get("lottery.reason.normal"));
+                                    ins.setLong(10, now);
+                                    ins.setLong(11, card.id);
+                                    ins.executeUpdate();
+                                }
+                            } else {
+                                BuffPick pick = outcome.pick;
+                                try (PreparedStatement ins = c.prepareStatement("INSERT INTO " + db.table("awards")
+                                        + "(group_id, award_type, player_uuid, player_name, tier, buff_id, amplifier, buff_name, buff_action, reason, status, created_at) VALUES(?, 'lottery_buff', ?,?,?,?,?,?,?,?, 'pending', ?)")) {
+                                    ins.setString(1, getGroupId());
+                                    ins.setString(2, who);
+                                    ins.setString(3, nameById.get(who));
+                                    ins.setString(4, pick.tier.name());
+                                    ins.setInt(5, pick.potionId);
+                                    ins.setInt(6, pick.amplifier);
+                                    ins.setString(7, pick.name);
+                                    ins.setString(8, pick.action.name());
+                                    ins.setString(9, msg.get("lottery.reason.normal"));
+                                    ins.setLong(10, now);
+                                    ins.executeUpdate();
                                 }
                             }
                         }
                     }
                     String chosenName = null;
                     if (joined > plugin.getSettings().lotterySpecialThreshold) {
-                        List<Map.Entry<String, String>> pool = new ArrayList<Map.Entry<String, String>>();
-                        for (Map.Entry<String, String> e : entries) {
-                            if (online.contains(e.getKey())) {
-                                pool.add(e);
-                            }
-                        }
-                        if (pool.isEmpty()) {
-                            pool = entries;
-                        }
-                        Map.Entry<String, String> pick = pool.get(random.nextInt(pool.size()));
+                        Map.Entry<String, String> pick = entries.get(random.nextInt(entries.size()));
                         chosenName = pick.getValue();
                         try (PreparedStatement ins = c.prepareStatement("INSERT INTO " + db.table("awards")
-                                + "(group_id, award_type, player_uuid, player_name, reason, status, created_at) VALUES(?, 'lottery_warp', ?,?, '天选之人', 'pending', ?)")) {
+                                + "(group_id, award_type, player_uuid, player_name, reason, status, created_at) VALUES(?, 'lottery_warp', ?,?, ?, 'pending', ?)")) {
                             ins.setString(1, getGroupId());
                             ins.setString(2, pick.getKey());
                             ins.setString(3, pick.getValue());
-                            ins.setLong(4, now);
+                            ins.setString(4, msg.get("lottery.reason.warp"));
+                            ins.setLong(5, now);
                             ins.executeUpdate();
                         }
                     }
                     List<String> lines = new ArrayList<String>();
-                    lines.add("§b[鲸鱼娘]§r §d★ 超 级 大 乐 透 开 奖 ★§r");
-                    lines.add("§b[鲸鱼娘]§r §d嘻嘻§r，本期就 §e" + joined + "§r 只杂鱼报名，奖品 §c" + slots + "§r 份~ "
-                            + "§b本姑娘大发慈悲§r从报名杂鱼里乱抽，中几条全看你们的运气，"
-                            + "§c抽不中的杂鱼可别哭鼻子哦~♡§r");
+                    lines.add(msg.get("lottery.draw.title", "prefix", msg.get("gacha.prefix")));
+                    lines.add(msg.get("lottery.draw.intro", "prefix", msg.get("gacha.prefix"), "joined", joined, "slots", slots));
                     List<Map.Entry<String, List<DrawOutcome>>> ordered = new ArrayList<Map.Entry<String, List<DrawOutcome>>>(wins.entrySet());
                     Collections.sort(ordered, new Comparator<Map.Entry<String, List<DrawOutcome>>>() {
                         @Override
@@ -1645,23 +1669,19 @@ public final class GroupService {
                         StringBuilder names = new StringBuilder();
                         for (int j = 0; j < picks.size() && j < 3; j++) {
                             if (j > 0) {
-                                names.append("、");
+                                names.append(msg.get("common.list_sep"));
                             }
                             names.append(outcomeText(picks.get(j)));
                         }
-                        String more = picks.size() > 3 ? " 等" + picks.size() + "件" : "";
-                        lines.add("§b[鲸鱼娘]§r §b" + nameById.get(e.getKey()) + "§r §c×" + picks.size()
-                                + "§r §e(" + names + more + ")§r");
+                        String more = picks.size() > 3 ? msg.get("lottery.draw.more", "count", picks.size() - 3) : "";
+                        lines.add(msg.get("lottery.draw.winner_line", "prefix", msg.get("gacha.prefix"),
+                                "player", nameById.get(e.getKey()), "count", picks.size(), "names", names.toString(), "more", more));
                     }
                     if (chosenName != null) {
-                        lines.add("§b[鲸鱼娘]§r §d★ 天选之人：§f" + chosenName + "§r §d★ §b诶嘿~ 就你啦杂鱼！§r"
-                                + "§a本姑娘今天心情好，大发慈悲把你身上的扭曲全清了§r，"
-                                + "§c还不快双手合十谢谢本姑娘~♡§r");
+                        lines.add(msg.get("lottery.draw.warp", "prefix", msg.get("gacha.prefix"), "chosen", chosenName));
                     } else {
-                        lines.add("§b[鲸鱼娘]§r §d诶——？§r本期才 §e" + joined + "§r 只杂鱼报名，"
-                                + "§b特等奖「天选之人 · 清空全部扭曲」§r要超过 §e30§r 人才能开哦？"
-                                + "§c连人数都凑不齐，你们这些杂鱼真是没用呢~§r "
-                                + "§a下期多叫些杂鱼朋友来，本姑娘心情好就大发慈悲开一次~♡§r");
+                        lines.add(msg.get("lottery.draw.no_warp", "prefix", msg.get("gacha.prefix"), "joined", joined,
+                                "threshold", plugin.getSettings().lotterySpecialThreshold));
                     }
                     emitBroadcastIn(c, lines.toArray(new String[0]));
                     for (Map.Entry<String, List<DrawOutcome>> e : wins.entrySet()) {
@@ -1669,12 +1689,12 @@ public final class GroupService {
                         StringBuilder text = new StringBuilder();
                         for (int i = 0; i < picks.size() && i < 10; i++) {
                             if (i > 0) {
-                                text.append("、");
+                                text.append(msg.get("common.list_sep"));
                             }
                             text.append(outcomeText(picks.get(i)));
                         }
                         if (picks.size() > 10) {
-                            text.append(" 等").append(picks.size()).append("件");
+                            text.append(msg.get("lottery.reward.more", "count", picks.size() - 10));
                         }
                         try (PreparedStatement ins = c.prepareStatement("INSERT INTO " + db.table("lottery_results")
                                 + "(group_id, round_no, player_uuid, player_name, pick_count, picks_text, notified, created_at) VALUES(?,?,?,?,?,?,0,?)")) {
@@ -1701,6 +1721,15 @@ public final class GroupService {
                     return true;
                 }
             });
+            if (ok) {
+                try {
+                    pollAwards(now);
+                    notifyLotteryResults(now);
+                } catch (Throwable t) {
+                    logError("群组大乐透开奖后投递奖励失败", t);
+                }
+            }
+            return ok;
         } catch (Throwable t) {
             logError("群组大乐透开奖失败", t);
             return false;
@@ -1734,17 +1763,12 @@ public final class GroupService {
                 p = Bukkit.getPlayer(UUID.fromString(row[1]));
             } catch (Throwable ignored) {
             }
-            long createdAt = Long.parseLong(row[5]);
-            if (now - createdAt > 300000L) {
-                markNotified(row[0], row[1]);
-                continue;
-            }
             if (p == null || !p.isOnline()) {
                 continue;
             }
             if (markNotified(row[0], row[1])) {
-                p.sendMessage(Text.c("&a[大乐透] §b诶嘿~§r 杂鱼你中了 §e" + row[3] + "§r 条！§f" + row[4]
-                        + "§r §d本姑娘大发慈悲赏你的§r，§c还不快磕头谢恩，嘻嘻~♡§r"));
+                p.sendMessage(plugin.getMessages().get("lottery.reward.message", "round", Integer.parseInt(row[0]),
+                        "count", Integer.parseInt(row[3]), "picks", row[4]));
             }
         }
     }
@@ -1766,9 +1790,11 @@ public final class GroupService {
     // ------------------------------------------------------------------ 状态与诊断
 
     public List<String> statusLines() {
+        Messages msg = plugin.getMessages();
         List<String> out = new ArrayList<String>();
-        out.add("群组模式：" + (enabled ? "开启" : "关闭") + " | 数据库：" + (isActive() ? "已连接" : "未连接")
-                + " | group-id：" + getGroupId() + " | server-id：" + getServerId());
+        out.add(msg.get("group.status.header", "enabled", enabled ? msg.get("common.on") : msg.get("common.off"),
+                "db", isActive() ? msg.get("common.connected") : msg.get("common.disconnected"),
+                "group", getGroupId(), "server", getServerId()));
         if (!isActive()) {
             return out;
         }
@@ -1776,12 +1802,12 @@ public final class GroupService {
             db.query(new GroupDatabase.SqlFunction<Void>() {
                 @Override
                 public Void apply(Connection c) throws Exception {
-                    out.add("数据库结构版本：" + GroupDatabase.SCHEMA_VERSION + " | 数据表前缀：" + plugin.getSettings().groupTablePrefix);
+                    out.add(msg.get("group.status.schema", "version", GroupDatabase.SCHEMA_VERSION, "prefix", plugin.getSettings().groupTablePrefix));
                     try (PreparedStatement ps = c.prepareStatement("SELECT COUNT(*) FROM " + db.table("pool_items") + " WHERE group_id=? AND status='active'")) {
                         ps.setString(1, getGroupId());
                         try (ResultSet rs = ps.executeQuery()) {
                             if (rs.next()) {
-                                out.add("共享奖池：active 投稿 " + rs.getInt(1) + " 格");
+                                out.add(msg.get("group.status.pool", "count", rs.getInt(1)));
                             }
                         }
                     }
@@ -1789,7 +1815,7 @@ public final class GroupService {
                         ps.setString(1, getGroupId());
                         try (ResultSet rs = ps.executeQuery()) {
                             if (rs.next()) {
-                                out.add("待发奖励/退件：" + rs.getInt(1) + " 条");
+                                out.add(msg.get("group.status.awards", "count", rs.getInt(1)));
                             }
                         }
                     }
@@ -1798,7 +1824,7 @@ public final class GroupService {
                         try (ResultSet rs = ps.executeQuery()) {
                             while (rs.next()) {
                                 long ago = System.currentTimeMillis() - rs.getLong(3);
-                                out.add("节点 " + rs.getString(1) + "：在线 " + rs.getInt(2) + " 人，心跳 " + (ago / 1000L) + " 秒前");
+                                out.add(msg.get("group.status.node", "server", rs.getString(1), "online", rs.getInt(2), "ago", ago / 1000L));
                             }
                         }
                     }
@@ -1806,7 +1832,7 @@ public final class GroupService {
                 }
             });
         } catch (Throwable t) {
-            out.add("读取群组状态失败：" + t.getMessage());
+            out.add(msg.get("group.status.error", "message", t.getMessage()));
         }
         return out;
     }

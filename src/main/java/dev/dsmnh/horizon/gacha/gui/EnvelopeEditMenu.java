@@ -15,8 +15,7 @@ import org.bukkit.inventory.ItemStack;
 
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
 import dev.dsmnh.horizon.gacha.data.RedEnvelope;
-import dev.dsmnh.horizon.gacha.util.ItemText;
-import dev.dsmnh.horizon.gacha.util.Text;
+import dev.dsmnh.horizon.gacha.util.Messages;
 
 /**
  * 塞红包编辑界面：0–26 格可自由放入物品，下方 27–53 格是操作按钮。
@@ -31,13 +30,11 @@ public final class EnvelopeEditMenu extends BaseMenu {
     private boolean settled;
 
     public EnvelopeEditMenu(HorizonGachaPlugin plugin, Player viewer) {
-        super(plugin, viewer, "§6塞红包 · 放入物品");
+        super(plugin, viewer, plugin.getMessages().get("rededit.title"));
         this.shares = Math.min(plugin.getSettings().redMaxShares,
                 Math.max(1, plugin.getSettings().redDefaultShares));
         renderControls();
     }
-
-    // ------------------------------------------------------------------ 界面
 
     private int totalUnits() {
         int total = 0;
@@ -51,6 +48,7 @@ public final class EnvelopeEditMenu extends BaseMenu {
     }
 
     private void renderControls() {
+        Messages msg = plugin.getMessages();
         for (int i = CONTENT_SLOTS; i < SIZE; i++) {
             put(i, Icons.border());
         }
@@ -58,50 +56,58 @@ public final class EnvelopeEditMenu extends BaseMenu {
         int settingsMax = plugin.getSettings().redMaxShares;
         int maxAllowed = total > 0 ? Math.min(settingsMax, Math.max(1, total)) : settingsMax;
 
-        put(29, Icons.make(Material.EXP_BOTTLE, 0, "§e份数：" + shares,
-                "§7可被 §e" + shares + "§7 个人各抢一份。",
-                total > 0 ? "§7当前共 §e" + total + "§7 件，最多可分 §e" + maxAllowed + "§7 份。"
-                        : "§7还没有放入物品。",
-                shares > total && total > 0 ? "§c份数超过物品件数，确认前请减少份数。" : "",
-                "§7左键 +1 · 右键 -1 · Shift 每次 ±5"));
+        List<String> shareLore = new ArrayList<String>();
+        shareLore.addAll(msg.list("rededit.shares.lore.base", "shares", shares, "total", total, "maxAllowed", maxAllowed));
+        if (total <= 0) {
+            shareLore.add(msg.get("rededit.shares.lore.empty"));
+        }
+        if (shares > total && total > 0) {
+            shareLore.add(msg.get("rededit.shares.lore.over"));
+        }
+        shareLore.add(msg.get("rededit.shares.lore.controls"));
+        put(29, Icons.make(Material.EXP_BOTTLE, 0, msg.get("rededit.shares.name", "shares", shares), shareLore));
+
+        List<String> modeLore = new ArrayList<String>(msg.list(lucky ? "rededit.mode.lore.lucky" : "rededit.mode.lore.equal"));
+        modeLore.add(msg.get("rededit.mode.lore.switch"));
+        modeLore.add(msg.get("rededit.mode.lore.example", "example", exampleText(total <= 0 ? 13 : total, 5, lucky)));
         put(31, Icons.make(lucky ? Material.GOLD_NUGGET : Material.IRON_INGOT, 0,
-                "§b分配方式：" + (lucky ? "拼手气" : "平分"),
-                lucky ? "§7每份件数随机，可能有人多有人少。"
-                        : "§7每份件数平分，最多只差 §e1§7 件。",
-                "§7点击切换。",
-                "§8例：13 件分 5 份 → " + exampleText(total <= 0 ? 13 : total, 5, lucky)));
-        put(33, Icons.make(Material.WATCH, 0, "§7有效期：" + plugin.getSettings().redExpireMinutes + " 分钟",
-                "§7过期还没被抢完的份数，",
-                "§7会自动退回给塞红包的人。"));
-        put(35, Icons.make(Material.BOOK, 0, "§6怎么塞红包",
-                "§71. 把要发的物品放进上面 27 格。",
-                "§72. 用下面的按钮调份数 / 分配方式。",
-                "§73. 点 §a确认塞红包§7，别人就能在大厅抢。",
-                "§7一份至少 1 件物品；红包里塞的是物品，不是金额。"));
-        put(38, Icons.make(Material.EMERALD_BLOCK, 0, "§a确认塞红包",
-                "§7点击后红包立刻出现在红包大厅。",
-                total > 0 ? "§7共 §e" + total + "§7 件，分 §e" + shares + "§7 份（" + (lucky ? "拼手气" : "平分") + "）。"
-                        : "§c还没有放入物品。",
-                "§7确认前请检查物品与份数。"));
-        put(40, Icons.make(Material.REDSTONE_BLOCK, 0, "§c取消并退回物品",
-                "§7关闭界面也会自动退回。"));
-        put(42, Icons.arrow());
+                msg.get(lucky ? "rededit.mode.name.lucky" : "rededit.mode.name.equal"), modeLore));
+
+        put(33, Icons.make(Material.WATCH, 0, msg.get("rededit.expire.name", "minutes", plugin.getSettings().redExpireMinutes),
+                msg.list("rededit.expire.lore")));
+        put(35, Icons.make(Material.BOOK, 0, msg.get("rededit.help.name"), msg.list("rededit.help.lore")));
+
+        List<String> confirmLore = new ArrayList<String>();
+        confirmLore.add(msg.get("rededit.confirm.lore.tip"));
+        if (total > 0) {
+            confirmLore.add(msg.get("rededit.confirm.lore.ready", "total", total, "shares", shares,
+                    "mode", msg.get(lucky ? "red.packet.lucky" : "red.packet.equal")));
+        } else {
+            confirmLore.add(msg.get("rededit.confirm.lore.empty"));
+        }
+        confirmLore.add(msg.get("rededit.confirm.lore.check"));
+        put(38, Icons.make(Material.EMERALD_BLOCK, 0, msg.get("rededit.confirm.name"), confirmLore));
+        put(40, Icons.make(Material.REDSTONE_BLOCK, 0, msg.get("rededit.cancel.name"), msg.list("rededit.cancel.lore")));
+        put(42, Icons.arrow(msg));
+        put(49, Icons.close(msg));
     }
 
     private String exampleText(int total, int shares, boolean lucky) {
+        Messages msg = plugin.getMessages();
         if (total <= 0) {
-            return "—";
+            return msg.get("rededit.example.none");
         }
         int useShares = Math.max(1, Math.min(shares, total));
         int base = total / useShares;
         int rem = total % useShares;
         if (lucky) {
-            return "随机（每份至少 1 件）";
+            return msg.get("rededit.example.lucky");
         }
-        return rem == 0 ? "每份 " + base + " 件" : "有 " + rem + " 份 " + (base + 1) + " 件，其余 " + base + " 件";
+        if (rem == 0) {
+            return msg.get("rededit.example.equal_exact", "count", base);
+        }
+        return msg.get("rededit.example.equal_mixed", "rem", rem, "more", base + 1, "base", base);
     }
-
-    // ------------------------------------------------------------------ 点击处理
 
     @Override
     public void handleClick(InventoryClickEvent event) {
@@ -111,15 +117,12 @@ public final class EnvelopeEditMenu extends BaseMenu {
             return;
         }
         Inventory clicked = event.getClickedInventory();
-        // Crucible 的菜单视图会为箱子界面生成新的 Inventory 包装对象，不能靠 == inventory 判断。
         boolean top = clicked != null && clicked.getHolder() == this;
         if (!top) {
-            // 玩家背包内可随意整理；稍后刷新下方份数提示。
             scheduleRefresh();
             return;
         }
         if (raw < CONTENT_SLOTS) {
-            // 可编辑区：完全放行原版物品移动（包括 Shift 移入/移出、数字键交换等）。
             scheduleRefresh();
             return;
         }
@@ -136,6 +139,8 @@ public final class EnvelopeEditMenu extends BaseMenu {
         } else if (raw == 42) {
             cancelAndRefund(true);
             new HubMenu(plugin, viewer).open();
+        } else if (raw == 49) {
+            viewer.closeInventory();
         }
     }
 
@@ -147,8 +152,7 @@ public final class EnvelopeEditMenu extends BaseMenu {
             return;
         }
         int max = plugin.getSettings().redMaxShares;
-        int next = Math.max(1, Math.min(max, shares + step));
-        shares = next;
+        shares = Math.max(1, Math.min(max, shares + step));
         renderControls();
     }
 
@@ -186,6 +190,7 @@ public final class EnvelopeEditMenu extends BaseMenu {
         if (settled) {
             return;
         }
+        Messages msg = plugin.getMessages();
         List<ItemStack> content = new ArrayList<ItemStack>();
         for (int i = 0; i < CONTENT_SLOTS; i++) {
             ItemStack stack = inventory.getItem(i);
@@ -199,19 +204,19 @@ public final class EnvelopeEditMenu extends BaseMenu {
             content.add(cursor);
         }
         if (content.isEmpty()) {
-            viewer.sendMessage(Text.c("&c[红包] 红包里还没有放物品，先把物品放进上面的格子吧~"));
+            viewer.sendMessage(msg.get("rededit.msg.empty"));
             return;
         }
         RedEnvelope env;
         try {
             env = plugin.getRedEnvelopes().createEnvelope(viewer, content, shares, lucky);
         } catch (IllegalArgumentException ex) {
-            viewer.sendMessage(Text.c("&c[红包] " + ex.getMessage()));
+            viewer.sendMessage(msg.get("rededit.msg.failed_reason", "reason", ex.getMessage()));
             renderControls();
             return;
         } catch (Throwable t) {
             plugin.getLogger().warning("创建红包失败: " + t);
-            viewer.sendMessage(Text.c("&c[红包] 创建红包失败，请联系管理员查看控制台。"));
+            viewer.sendMessage(msg.get("rededit.msg.failed_internal"));
             return;
         }
         settled = true;
@@ -221,12 +226,9 @@ public final class EnvelopeEditMenu extends BaseMenu {
         for (int i = 0; i < CONTENT_SLOTS; i++) {
             inventory.setItem(i, null);
         }
-        viewer.sendMessage(Text.c("&a[红包] 红包已塞好！剩余 " + plugin.getSettings().redExpireMinutes
-                + " 分钟，快来的人有份~"));
+        viewer.sendMessage(msg.get("rededit.msg.created", "minutes", plugin.getSettings().redExpireMinutes));
         new EnvelopeDetailMenu(plugin, viewer, env).open();
     }
-
-    // ------------------------------------------------------------------ 取消 / 退回
 
     private List<ItemStack> takeContent() {
         List<ItemStack> out = new ArrayList<ItemStack>();
@@ -241,6 +243,7 @@ public final class EnvelopeEditMenu extends BaseMenu {
     }
 
     private void giveBack(List<ItemStack> items) {
+        Messages msg = plugin.getMessages();
         int dropped = 0;
         for (ItemStack stack : items) {
             HashMap<Integer, ItemStack> left = viewer.getInventory().addItem(stack);
@@ -253,7 +256,7 @@ public final class EnvelopeEditMenu extends BaseMenu {
         }
         viewer.updateInventory();
         if (dropped > 0) {
-            viewer.sendMessage(Text.c("&e[红包] 背包满了，有 &f" + dropped + "&e 件物品掉在你脚下"));
+            viewer.sendMessage(msg.get("rededit.msg.backpack_full", "count", dropped));
         }
     }
 
@@ -262,10 +265,9 @@ public final class EnvelopeEditMenu extends BaseMenu {
             return;
         }
         settled = true;
-        List<ItemStack> content = takeContent();
-        giveBack(content);
+        giveBack(takeContent());
         if (message) {
-            viewer.sendMessage(Text.c("&e[红包] 已取消塞红包，物品已退回。"));
+            viewer.sendMessage(plugin.getMessages().get("rededit.msg.cancelled"));
         }
         viewer.closeInventory();
     }
@@ -276,12 +278,10 @@ public final class EnvelopeEditMenu extends BaseMenu {
             return;
         }
         settled = true;
-        List<ItemStack> content = takeContent();
-        giveBack(content);
-        viewer.sendMessage(Text.c("&e[红包] 已关闭塞红包界面，物品已退回。"));
+        giveBack(takeContent());
+        viewer.sendMessage(plugin.getMessages().get("rededit.msg.closed"));
     }
 
-    /** 关服或玩家退出时由插件调用：把编辑区与光标上的物品退回。 */
     public void forceRefund(boolean close) {
         if (settled) {
             return;

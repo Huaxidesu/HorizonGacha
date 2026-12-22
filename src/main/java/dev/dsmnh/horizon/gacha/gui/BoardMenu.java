@@ -8,50 +8,44 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
 import dev.dsmnh.horizon.gacha.data.GameData;
 import dev.dsmnh.horizon.gacha.model.Tier;
+import dev.dsmnh.horizon.gacha.util.Messages;
+import dev.dsmnh.horizon.gacha.util.TimeText;
 
 /** 欧皇榜菜单：显示前 8 名及各项抽中次数。 */
 public final class BoardMenu extends BaseMenu {
 
     public BoardMenu(HorizonGachaPlugin plugin, org.bukkit.entity.Player viewer) {
-        super(plugin, viewer, "§e欧皇榜");
+        super(plugin, viewer, plugin.getMessages().get("board.title"));
         render();
     }
 
     private void render() {
+        Messages msg = plugin.getMessages();
         for (int i = 0; i < SIZE; i++) {
             put(i, Icons.border());
         }
         List<GameData.BoardEntry> top = plugin.getBoard().top(8);
         if (top.isEmpty()) {
-            put(22, Icons.make(Material.PAPER, 0, "§7还没有人上榜",
-                    "§7在聊天栏输入 §e抽卡§7 试试手气，",
-                    "§7抽一次就能上欧皇榜~"));
+            put(22, Icons.make(Material.PAPER, 0, msg.get("board.empty.name"), msg.list("board.empty.lore")));
         } else {
             for (int i = 0; i < top.size(); i++) {
                 GameData.BoardEntry e = top.get(i);
                 StringBuilder tierText = new StringBuilder();
                 Tier[] tiers = Tier.values();
                 for (int t = 0; t < tiers.length; t++) {
-                    tierText.append(tiers[t].getDisplay()).append("§7×").append(e.tiers[t]);
+                    tierText.append(tiers[t].getDisplay()).append(msg.get("board.score.times", "count", e.tiers[t]));
                     if (t + 1 < tiers.length) {
-                        tierText.append(" §7· ");
+                        tierText.append(msg.get("common.list_sep"));
                     }
                 }
-                put(10 + i, Icons.skull(e.name,
-                        "§6#" + (i + 1) + " §f" + e.name + " §7· §e" + e.score() + "§7 分",
-                        "§7抽卡 §e" + e.count + "§7 次",
-                        tierText.toString(),
-                        "§7首次：§e" + dev.dsmnh.horizon.gacha.util.TimeText.dateTime(e.first)
-                                + "§7 · 最近：§e" + dev.dsmnh.horizon.gacha.util.TimeText.dateTime(e.last)));
+                put(10 + i, Icons.skull(e.name, msg.get("board.entry.name", "rank", i + 1, "player", e.name, "score", e.score()),
+                        msg.get("board.entry.draws", "count", e.count), tierText.toString(),
+                        msg.get("board.entry.time", "first", TimeText.dateTime(e.first), "last", TimeText.dateTime(e.last))));
             }
         }
-        put(40, Icons.make(Material.BOOK, 0, "§7欧皇分规则",
-                "§dSSR §f500 §7· §6S §f200 §7· §cA §f100 §7· §5B §f50",
-                "§9C §f20 §7· §7D §f10 §7· §8E §f5",
-                "§7分数相同时，先比 SSR 数量，再比总抽卡次数。",
-                "§8榜单只记录实际对玩家生效的抽卡。"));
-        put(45, Icons.arrow());
-        put(53, Icons.refresh());
+        put(40, Icons.make(Material.BOOK, 0, msg.get("board.rules.name"), msg.list("board.rules.lore")));
+        put(45, Icons.arrow(msg));
+        put(53, Icons.refresh(msg));
     }
 
     @Override

@@ -22,14 +22,13 @@ import dev.dsmnh.horizon.gacha.model.DrawOutcome;
 import dev.dsmnh.horizon.gacha.model.BuffPool;
 import dev.dsmnh.horizon.gacha.model.Tier;
 import dev.dsmnh.horizon.gacha.util.ItemText;
-import dev.dsmnh.horizon.gacha.util.Text;
+import dev.dsmnh.horizon.gacha.util.Messages;
 import dev.dsmnh.horizon.gacha.util.TimeText;
 import org.bukkit.inventory.ItemStack;
 
 /** 定时开奖 / 自助抽卡 / AFK / 每日限次逻辑，支持内置 buff 与玩家投稿物品共用奖池。 */
 public final class GachaService {
 
-    public static final String PREFIX = "§b[鲸鱼娘]§r";
     private static final String FLINT_DUST = "gregtech:gt.metaitem.01:2347";
 
     private final HorizonGachaPlugin plugin;
@@ -81,8 +80,7 @@ public final class GachaService {
             d.enabled = false;
             d.nextDrawAt = 0L;
             plugin.getStore().save();
-            Bukkit.broadcastMessage(Text.c("&a[开奖] &7本轮活动结束！&f" + d.target
-                    + "&r &7共中奖 &6" + d.count + "&r &7次，感谢参与！"));
+            plugin.getMessages().broadcast("gacha.round_end", "target", d.target, "count", d.count);
             plugin.getLogger().info("定时抽卡活动结束，共开奖 " + d.count + " 次");
             return;
         }
@@ -99,7 +97,7 @@ public final class GachaService {
             return;
         }
         try {
-            grantOutcome(target, randomOutcome(), "timer", true, false);
+            grantOutcome(target, randomOutcome(), "gacha.reason.timer", true, false);
             plugin.getStore().save();
         } catch (Throwable t) {
             plugin.getLogger().warning("定时开奖失败: " + t);
@@ -112,11 +110,13 @@ public final class GachaService {
     }
 
     public String leftText() {
+        Messages msg = plugin.getMessages();
         long left = leftMillis();
         if (left <= 0L) {
-            return "剩余 00:00";
+            return msg.get("gacha.time_zero");
         }
-        return TimeText.leftText(left);
+        long seconds = Math.max(0L, left / 1000L);
+        return msg.get("gacha.time_left", "time", String.format(Locale.ROOT, "%02d:%02d", seconds / 60L, seconds % 60L));
     }
 
     public String leftBare() {
@@ -208,10 +208,12 @@ public final class GachaService {
             }
             d.count += 1;
             plugin.getBoard().record(target, card.tier);
-            d.last = TimeText.clock(now) + " " + target.getName() + " 抽中 " + card.tier.getLabel()
-                    + " 玩家投稿 " + card.describe() + " (" + reason + ")";
-            d.history.add(0, TimeText.clock(now) + "  [" + card.tier.getLabel() + "] 玩家投稿："
-                    + card.donorName + " 的 " + card.describe());
+            Messages msg = plugin.getMessages();
+            String reasonText = reasonLabel(reason);
+            d.last = msg.get("gacha.last.card", "time", TimeText.clock(now), "player", target.getName(),
+                    "tier", card.tier.getLabel(), "item", card.describe(), "reason", reasonText);
+            d.history.add(0, msg.get("gacha.history.card", "time", TimeText.clock(now), "tier", card.tier.getLabel(),
+                    "donor", card.donorName, "item", card.describe()));
             while (d.history.size() > 20) {
                 d.history.remove(d.history.size() - 1);
             }
@@ -228,10 +230,11 @@ public final class GachaService {
         applyPick(pick, target);
         d.count += 1;
         plugin.getBoard().record(target, pick.tier);
-        d.last = TimeText.clock(now) + " " + target.getName() + " 抽中 " + pick.tier.getLabel()
-                + " " + pick.name + " (" + reason + ")";
-        d.history.add(0, TimeText.clock(now) + "  [" + pick.tier.getLabel() + "] " + pick.name
-                + "  (id " + pick.potionId + ", 强度 " + (pick.amplifier + 1) + ")");
+        Messages msg = plugin.getMessages();
+        d.last = msg.get("gacha.last.buff", "time", TimeText.clock(now), "player", target.getName(),
+                "tier", pick.tier.getLabel(), "name", pick.name, "reason", reasonLabel(reason));
+        d.history.add(0, msg.get("gacha.history.buff", "time", TimeText.clock(now), "tier", pick.tier.getLabel(),
+                "name", pick.name, "id", pick.potionId, "level", pick.amplifier + 1));
         while (d.history.size() > 20) {
             d.history.remove(d.history.size() - 1);
         }
@@ -251,9 +254,11 @@ public final class GachaService {
         long now = System.currentTimeMillis();
         d.count += 1;
         plugin.getBoard().record(target, tier);
-        d.last = TimeText.clock(now) + " " + target.getName() + " 抽中 " + tier.getLabel()
-                + " 玩家投稿 " + ItemText.describe(item) + " (" + reason + ")";
-        d.history.add(0, TimeText.clock(now) + "  [" + tier.getLabel() + "] 玩家投稿：" + donorName + " 的 " + ItemText.describe(item));
+        Messages msg = plugin.getMessages();
+        d.last = msg.get("gacha.last.card", "time", TimeText.clock(now), "player", target.getName(),
+                "tier", tier.getLabel(), "item", ItemText.describe(item), "reason", reasonLabel(reason));
+        d.history.add(0, msg.get("gacha.history.card", "time", TimeText.clock(now), "tier", tier.getLabel(),
+                "donor", donorName, "item", ItemText.describe(item)));
         while (d.history.size() > 20) {
             d.history.remove(d.history.size() - 1);
         }
@@ -317,129 +322,80 @@ public final class GachaService {
 
     // ------------------------------------------------------------------ 播报（雌小鬼 · 鲸鱼娘）
 
-    private static final String[] JOKES_SSR = {
-            "诶——？不会吧不会吧，杂鱼居然抽到 SSR？连人家都没料到呢~♡",
-            "哼哼，杂鱼走大运了呀……才、才不是为你高兴，只是今天心情好而已~♡",
-            "哇啊——这种档次都让杂鱼捡走了？好可怜哦，运气好到让人家有点不爽呢~♡"
-    };
-    private static final String[] JOKES_S = {
-            "金光闪闪……哼，杂鱼就这点出息？抽到金传就乐得找不着北啦？~♡",
-            "哎呀呀，居然是金色传说，杂鱼今天是要上岸了吗？人家可没有羡慕哦~♡",
-            "嘻嘻，看把杂鱼美的，尾巴都翘起来了，真拿你没办法~♡"
-    };
-    private static final String[] JOKES_A = {
-            "传说到手？嘁，杂鱼也只是普通地厉害而已啦，别太得意~♡",
-            "哼~ 这只杂鱼居然抽到传说，真是不甘心呢……只差一点点就赶上人家了哦~♡"
-    };
-    private static final String[] JOKES_B = {
-            "史诗？呵，杂鱼总算像样了一次嘛，本姑娘勉强认可你吧~♡",
-            "诶嘿，这波不亏哦杂鱼，还不快谢谢鲸鱼娘大发慈悲~♡"
-    };
-    private static final String[] JOKES_C = {
-            "稀有~ 也就……一般般吧？杂鱼果然只有这种程度呢，哼~♡",
-            "抽到稀有啦？别得意，下次可没这么好运了哦杂鱼~♡"
-    };
-    private static final String[] JOKES_D = {
-            "噗——就这？嘻嘻，杂鱼果然是杂鱼，非酋实锤啦~♡",
-            "哎呀呀，谢谢参与~ 好可怜哦，杂鱼洗把脸重来吧~♡",
-            "D 档哦~ 恭喜杂鱼喜提“谢谢参与”，本姑娘都替你害臊呢~♡"
-    };
-    private static final String[] JOKES_E = {
-            "E 档……存在感比杂鱼还没呢，哼哼~♡",
-            "这档位嘛，抽了跟没抽一样，很适合杂鱼吧？~♡"
-    };
-    private static final String[] GOOD_JOKES = {
-            "诶？这居然是正面 buff？哼，杂鱼走狗屎运，鲸鱼娘不服气~♡",
-            "居然被杂鱼捡到便宜了……才、才不是为你高兴呢，只是眼睛进沙子了~♡",
-            "别人挨揍杂鱼拿奖，不许你这么走运哦~♡"
-    };
-    private static final String[] LIGHTNING_JOKES = {
-            "⚡ 哼哼~ 天罚降临！杂鱼，这是你应得的，好可怜哦~♡",
-            "⚡ 诶嘿，遭雷劈了吧？鲸鱼娘才没有幸灾乐祸呢，真的~♡"
-    };
-    private static final String[] REVERSE_DOWN10 = {
-            "哼？神话居然是减负……可恶，被杂鱼赚到了！扭曲 -10，别谢我~♡",
-            "诶嘿——别人抽神话倒霉，杂鱼反而洗掉 10 点扭曲？本姑娘不服气~♡"
-    };
-    private static final String[] REVERSE_CLEAR = {
-            "哈？传说居然是清 buff？才、才不是帮杂鱼呢，只是看那些效果不顺眼~♡",
-            "诶嘿，一身轻松了吧杂鱼？别误会，人家只是想看效果消失而已~♡"
-    };
-
-    private String[] jokesFor(BuffPick pick) {
-        if (pick.action == BuffPick.Action.WARP_DOWN10) {
-            return REVERSE_DOWN10;
+    private String reasonLabel(String reason) {
+        if (reason == null) {
+            return "";
         }
-        if (pick.action == BuffPick.Action.CLEAR) {
-            return REVERSE_CLEAR;
+        if (reason.startsWith("gacha.reason.") || reason.startsWith("lottery.")) {
+            return plugin.getMessages().get(reason);
         }
-        if (pick.action == BuffPick.Action.LIGHTNING) {
-            return LIGHTNING_JOKES;
-        }
-        switch (pick.tier) {
-            case SSR: return JOKES_SSR;
-            case S: return JOKES_S;
-            case A: return JOKES_A;
-            case B: return JOKES_B;
-            case C: return JOKES_C;
-            case D: return JOKES_D;
-            case E:
-            default: return JOKES_E;
-        }
+        return reason;
     }
 
-    /**
-     * 两行公屏播报 + title。第一行品级/玩家/内容，第二行梗 + 剩余时间。
-     */
-    public void announce(BuffPick pick, String target, boolean selfDraw) {
-        String joke = jokesFor(pick)[random.nextInt(jokesFor(pick).length)];
+    private List<String> jokesFor(BuffPick pick) {
+        Messages msg = plugin.getMessages();
+        if (pick.action == BuffPick.Action.WARP_DOWN10) {
+            return msg.list("gacha.jokes.reverse_down10");
+        }
+        if (pick.action == BuffPick.Action.CLEAR) {
+            return msg.list("gacha.jokes.reverse_clear");
+        }
+        if (pick.action == BuffPick.Action.LIGHTNING) {
+            return msg.list("gacha.jokes.lightning");
+        }
+        return msg.list("gacha.jokes." + pick.tier.name().toLowerCase(Locale.ROOT));
+    }
 
+    private String pickRandom(List<String> lines) {
+        return lines.isEmpty() ? "" : lines.get(random.nextInt(lines.size()));
+    }
+
+    /** 两行公屏播报 + title。文案全部来自 messages 文件。 */
+    public void announce(BuffPick pick, String target, boolean selfDraw) {
+        Messages msg = plugin.getMessages();
+        List<String> jokes = jokesFor(pick);
+        String joke = pickRandom(jokes);
         String banner = "";
         if (pick.tier == Tier.SSR) {
-            banner = "§d★☆ SSR ★☆§r ";
+            banner = msg.get("gacha.banner.ssr");
         } else if (pick.tier == Tier.S) {
-            banner = "§6★☆ S ★☆§r ";
+            banner = msg.get("gacha.banner.s");
         }
-
-        Bukkit.broadcastMessage(banner + PREFIX + " §7杂鱼 §f" + target + "§r §7抽中 "
-                + pick.tier.getDisplay() + " §7· §e" + pick.name + "§r §7！§r");
+        msg.broadcast("gacha.announce.line1", "banner", banner, "prefix", msg.get("gacha.prefix"),
+                "target", target, "tier", pick.tier.getDisplay(), "name", pick.name);
 
         String tail;
         if (pick.action == BuffPick.Action.LIGHTNING) {
-            tail = "活该呀杂鱼~♡";
+            tail = msg.get("gacha.announce.tail.lightning");
         } else if (pick.tier == Tier.SSR) {
-            tail = "下一发还敢抽吗，杂鱼？~♡";
+            tail = msg.get("gacha.announce.tail.ssr");
         } else if (pick.tier == Tier.S) {
-            tail = "诶嘿，羡慕死你们这些杂鱼~♡";
-            joke = "东西丢背包了，杂鱼自己捡~ " + joke;
+            tail = msg.get("gacha.announce.tail.s");
+            joke = msg.get("gacha.announce.s_prefix") + joke;
         } else if (pick.tier == Tier.A) {
-            tail = "好可怜哦杂鱼，继续抽嘛~♡";
+            tail = msg.get("gacha.announce.tail.a");
         } else {
-            tail = "~♡";
+            tail = msg.get("gacha.announce.tail.other");
         }
-
-        String good = pick.isPositivePotion() ? " " + GOOD_JOKES[random.nextInt(GOOD_JOKES.length)] : "";
-        if ("~♡".equals(tail) && Text.plain(joke).trim().endsWith("~♡")) {
-            tail = "";
-        }
-        String body = tail.isEmpty() ? joke : joke + " " + tail;
-
+        String good = pick.isPositivePotion()
+                ? msg.get("gacha.announce.good_prefix") + pickRandom(msg.list("gacha.jokes.good")) : "";
+        String body = joke + tail;
         if (selfDraw) {
-            Bukkit.broadcastMessage(PREFIX + " §7自助抽奖，" + body + "§r" + good);
+            msg.broadcast("gacha.announce.self", "prefix", msg.get("gacha.prefix"), "body", body, "good", good);
         } else {
-            Bukkit.broadcastMessage(PREFIX + " §7还剩 §e" + leftBare() + "§r §7，" + body + "§r" + good);
+            msg.broadcast("gacha.announce.timer", "prefix", msg.get("gacha.prefix"), "left", leftBare(), "body", body, "good", good);
         }
 
         if (pick.tier == Tier.SSR) {
-            dispatch("title " + target + " title {\"text\":\"§d★ SSR 神话 ★\",\"color\":\"light_purple\"}");
-            dispatch("title " + target + " subtitle {\"text\":\"§e" + pick.name + "\",\"color\":\"yellow\"}");
+            dispatch("title " + target + " title " + msg.get("gacha.title.ssr.title"));
+            dispatch("title " + target + " subtitle " + msg.get("gacha.title.ssr.subtitle", "name", pick.name));
         } else if (pick.tier == Tier.S) {
-            dispatch("title " + target + " title {\"text\":\"§6★ S 金传 ★\",\"color\":\"gold\"}");
-            dispatch("title " + target + " subtitle {\"text\":\"§e" + pick.name + "\",\"color\":\"yellow\"}");
+            dispatch("title " + target + " title " + msg.get("gacha.title.s.title"));
+            dispatch("title " + target + " subtitle " + msg.get("gacha.title.s.subtitle", "name", pick.name));
         } else if (pick.action == BuffPick.Action.LIGHTNING) {
-            dispatch("title " + target + " title {\"text\":\"§c⚡ 天降异象 ⚡\",\"color\":\"red\"}");
+            dispatch("title " + target + " title " + msg.get("gacha.title.lightning.title"));
         } else if (pick.tier == Tier.A) {
-            dispatch("title " + target + " title {\"text\":\"§c★ A 传说 ★\",\"color\":\"red\"}");
+            dispatch("title " + target + " title " + msg.get("gacha.title.a.title"));
         }
     }
 
@@ -479,37 +435,34 @@ public final class GachaService {
         UUID id = player.getUniqueId();
         int limit = plugin.getSettings().dailyLimit;
         long cooldownMillis = plugin.getSettings().selfCooldownSeconds * 1000L;
+        Messages msg = plugin.getMessages();
         if (plugin.getGroup() != null && plugin.getGroup().isActive()) {
             GroupService.SelfDrawReservation res = plugin.getGroup().tryReserveSelfDraw(id, now, limit, cooldownMillis);
             if (!res.ok) {
                 if (res.waitSeconds > 0L) {
-                    player.sendMessage(Text.c("&e[抽卡] 杂鱼手速太快啦，还需等待 " + res.waitSeconds + " 秒~♡"));
+                    player.sendMessage(msg.get("gacha.self.cooldown", "seconds", res.waitSeconds));
                 } else {
-                    player.sendMessage(Text.c("&c[抽卡] 诶——？杂鱼你今天已经抽了 " + res.used + " 次啦，"
-                            + "脑子是纸糊的吗，连 " + limit + " 次都数不清？好可怜哦，"
-                            + "本姑娘大发慈悲明天再施舍你，嘻嘻~♡"));
+                    player.sendMessage(msg.get("gacha.self.limit", "used", res.used, "limit", limit));
                 }
                 return false;
             }
-            DrawOutcome groupOutcome = grantOutcome(player, randomOutcome(), "自助", true, true);
-            player.sendMessage(Text.c(PREFIX + " 今日还剩 §e" + (limit - res.used) + "§r 次抽卡机会~♡"));
+            DrawOutcome groupOutcome = grantOutcome(player, randomOutcome(), "gacha.reason.self", true, true);
+            player.sendMessage(msg.get("gacha.self.remain", "prefix", msg.get("gacha.prefix"), "remain", limit - res.used));
             plugin.getLogger().info("玩家 " + player.getName() + " 自助抽卡（群组今日第 " + res.used + " 次）：" + groupOutcome.name());
             return true;
         }
         Long last = selfCooldown.get(id);
         if (last != null && now - last < cooldownMillis) {
             long wait = (cooldownMillis - (now - last) + 999L) / 1000L;
-            player.sendMessage(Text.c("&e[抽卡] 杂鱼手速太快啦，还需等待 " + wait + " 秒~♡"));
+            player.sendMessage(msg.get("gacha.self.cooldown", "seconds", wait));
             return false;
         }
         int used = usedToday(player);
         if (used >= limit) {
-            player.sendMessage(Text.c("&c[抽卡] 诶——？杂鱼你今天已经抽了 " + used + " 次啦，"
-                    + "脑子是纸糊的吗，连 " + limit + " 次都数不清？好可怜哦，"
-                    + "本姑娘大发慈悲明天再施舍你，嘻嘻~♡"));
+            player.sendMessage(msg.get("gacha.self.limit", "used", used, "limit", limit));
             return false;
         }
-        DrawOutcome outcome = grantOutcome(player, randomOutcome(), "自助", true, true);
+        DrawOutcome outcome = grantOutcome(player, randomOutcome(), "gacha.reason.self", true, true);
         selfCooldown.put(id, now);
         GameData.Daily d = plugin.getData().daily.get(id.toString());
         if (d == null) {
@@ -519,7 +472,7 @@ public final class GachaService {
         d.date = today();
         d.used = used + 1;
         plugin.getStore().save();
-        player.sendMessage(Text.c(PREFIX + " 今日还剩 §e" + (limit - d.used) + "§r 次抽卡机会~♡"));
+        player.sendMessage(msg.get("gacha.self.remain", "prefix", msg.get("gacha.prefix"), "remain", limit - d.used));
         plugin.getLogger().info("玩家 " + player.getName() + " 自助抽卡（今日第 " + d.used + " 次）：" + outcome.name());
         return true;
     }
@@ -550,8 +503,7 @@ public final class GachaService {
         d.deadline = System.currentTimeMillis();
         d.enabled = false;
         plugin.getStore().save();
-        Bukkit.broadcastMessage(Text.c("&a[开奖] &7本轮活动结束！&f" + d.target
-                + "&r &7共中奖 &6" + d.count + "&r &7次，感谢参与！"));
+        plugin.getMessages().broadcast("gacha.round_end", "target", d.target, "count", d.count);
     }
 
     public void setTarget(String name) {
@@ -577,7 +529,7 @@ public final class GachaService {
         if (target == null) {
             return null;
         }
-        DrawOutcome outcome = grantOutcome(target, randomOutcome(), "退出AFK", true, false);
+        DrawOutcome outcome = grantOutcome(target, randomOutcome(), "gacha.reason.afk", true, false);
         plugin.getStore().save();
         return outcome;
     }

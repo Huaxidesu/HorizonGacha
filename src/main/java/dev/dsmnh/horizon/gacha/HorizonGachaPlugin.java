@@ -33,6 +33,7 @@ import dev.dsmnh.horizon.gacha.service.LotteryService;
 import dev.dsmnh.horizon.gacha.service.RedEnvelopeService;
 import dev.dsmnh.horizon.gacha.service.PoolItemService;
 import dev.dsmnh.horizon.gacha.util.ItemCodec;
+import dev.dsmnh.horizon.gacha.util.Messages;
 
 /** HorizonGacha 插件入口：装配服务、命令、监听器与每秒一次的巡检任务。 */
 public final class HorizonGachaPlugin extends JavaPlugin {
@@ -47,11 +48,14 @@ public final class HorizonGachaPlugin extends JavaPlugin {
     private PoolItemService poolItems;
     private GroupService group;
     private AfkTracker afkTracker;
+    private Messages messages;
     private int taskId = -1;
 
     @Override
     public void onEnable() {
         loadSettingsFromDisk();
+        messages = new Messages(this);
+        messages.load();
         try {
             ItemCodec.init();
             ItemCodec.selfTest();
@@ -230,10 +234,18 @@ public final class HorizonGachaPlugin extends JavaPlugin {
     /** /ckadmin reload：只重读配置，不重载 data.yml。 */
     public void reloadGachaSettings() {
         loadSettingsFromDisk();
+        if (messages != null) {
+            messages.load();
+        }
     }
 
     public GachaSettings getSettings() {
         return settings;
+    }
+
+    /** 供 Messages 等工具读取本插件 jar 内的资源。 */
+    public File getPluginFile() {
+        return getFile();
     }
 
     public GameData getData() {
@@ -266,6 +278,10 @@ public final class HorizonGachaPlugin extends JavaPlugin {
 
     public GroupService getGroup() {
         return group;
+    }
+
+    public Messages getMessages() {
+        return messages;
     }
 
     public AfkTracker getAfkTracker() {

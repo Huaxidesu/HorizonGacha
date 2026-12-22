@@ -44,6 +44,27 @@ public final class GameData {
         public ItemStack item;
     }
 
+    // ------------------------------------------------ 大乐透待发奖励（离线中奖者上线补发）
+    public long nextLotteryAwardId = 1L;
+    public List<LotteryAward> lotteryAwards = new ArrayList<LotteryAward>();
+
+    public static final class LotteryAward {
+        public long id;
+        public int roundNo;
+        public String playerId = "";
+        public String playerName = "";
+        /** buff / item / warp */
+        public String prizeType = "buff";
+        public String buffTier = "";
+        public int buffId;
+        public int amplifier;
+        public String buffName = "";
+        public String buffAction = "POTION";
+        public String extra = "";
+        public ItemStack item;
+        public long createdAt;
+    }
+
     public static final class Daily {
         public String date = "";
         public int used;

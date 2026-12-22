@@ -6,12 +6,12 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
-import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
 import dev.dsmnh.horizon.gacha.data.GameData;
 import dev.dsmnh.horizon.gacha.model.Tier;
+import dev.dsmnh.horizon.gacha.util.Messages;
 
 /** 欧皇榜：按 SSR/S/A/B/C/D/E 加权计分（500/200/100/50/20/10/5）。 */
 public final class BoardService {
@@ -75,11 +75,12 @@ public final class BoardService {
 
     /** 公屏播报欧皇榜（聊天关键词 排行榜/榜单/rank/欧皇榜 与 /ckadmin rank 共用）。 */
     public void broadcast() {
+        Messages msg = plugin.getMessages();
         List<GameData.BoardEntry> top = top(8);
-        Bukkit.broadcastMessage("§6══ " + GachaService.PREFIX + "§6杂鱼欧皇榜~ 哼哼 ♡ ══§r");
+        msg.broadcast("board.broadcast.header", "prefix", msg.get("gacha.prefix"));
         if (top.isEmpty()) {
-            Bukkit.broadcastMessage("§7诶——？一只杂鱼都没有？都不会抽卡吗，好可怜哦~♡§r");
-            Bukkit.broadcastMessage("§6════════════════════════════§r");
+            msg.broadcast("board.broadcast.empty");
+            msg.broadcast("board.broadcast.footer_line");
             return;
         }
         int i = 0;
@@ -87,21 +88,19 @@ public final class BoardService {
             i++;
             String medal;
             if (i == 1) {
-                medal = "§6🥇";
+                medal = msg.get("board.medal.gold");
             } else if (i == 2) {
-                medal = "§7🥈";
+                medal = msg.get("board.medal.silver");
             } else if (i == 3) {
-                medal = "§c🥉";
+                medal = msg.get("board.medal.bronze");
             } else {
-                medal = "§8" + i + ".";
+                medal = msg.get("board.medal.number", "rank", i);
             }
-            Bukkit.broadcastMessage(medal + " §f" + row.name + "§r §7· §e" + row.score()
-                    + "分§r §7(抽§e" + row.count + "§r §7次·SSR§e"
-                    + row.tiers[Tier.SSR.ordinal()] + "§r §7·S§e" + row.tiers[Tier.S.ordinal()]
-                    + "§r §7)§r");
+            msg.broadcast("board.broadcast.line", "medal", medal, "name", row.name, "score", row.score(),
+                    "count", row.count, "ssr", row.tiers[Tier.SSR.ordinal()], "s", row.tiers[Tier.S.ordinal()]);
         }
-        Bukkit.broadcastMessage("§7按欧皇分：SSR500/S200/A100/B50/C20/D10/E5 · 杂鱼们输入抽卡两字上榜~♡§r");
-        Bukkit.broadcastMessage("§6════════════════════════════§r");
+        msg.broadcast("board.broadcast.footer");
+        msg.broadcast("board.broadcast.footer_line");
     }
 
     /** 供菜单展示：玩家名 -> 记录 */

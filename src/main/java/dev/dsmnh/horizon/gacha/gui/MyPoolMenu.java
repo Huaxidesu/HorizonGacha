@@ -9,7 +9,7 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
 import dev.dsmnh.horizon.gacha.data.PoolItem;
 import dev.dsmnh.horizon.gacha.service.PoolItemService;
-import dev.dsmnh.horizon.gacha.util.Text;
+import dev.dsmnh.horizon.gacha.util.Messages;
 import dev.dsmnh.horizon.gacha.util.TimeText;
 
 /** 我的投稿：左键把名称发到聊天栏，右键撤回未抽中的物品。 */
@@ -21,12 +21,13 @@ public final class MyPoolMenu extends BaseMenu {
     private int page;
 
     public MyPoolMenu(HorizonGachaPlugin plugin, Player viewer, int page) {
-        super(plugin, viewer, "§6我的投稿");
+        super(plugin, viewer, plugin.getMessages().get("mypool.title"));
         this.page = page;
         render();
     }
 
     private void render() {
+        Messages msg = plugin.getMessages();
         for (int i = 0; i < SIZE; i++) {
             put(i, Icons.border());
         }
@@ -39,8 +40,7 @@ public final class MyPoolMenu extends BaseMenu {
             page = 0;
         }
         if (all.isEmpty()) {
-            put(22, Icons.make(Material.PAPER, 0, "§7你还没有投稿",
-                    "§7点击返回，再点「放进抽卡池」或「放进大乐透池」。"));
+            put(22, Icons.make(Material.PAPER, 0, msg.get("mypool.empty.name"), msg.list("mypool.empty.lore")));
         }
         for (int i = 0; i < PAGE_SIZE; i++) {
             int idx = page * PAGE_SIZE + i;
@@ -48,28 +48,23 @@ public final class MyPoolMenu extends BaseMenu {
                 break;
             }
             PoolItem card = all.get(idx);
-            put(LIST_START + i, Icons.make(Material.PAPER, 0, "§e我的投稿 · 点击查看名称",
-                    "§7渠道：§f" + PoolItemService.channelLabel(card.channel),
-                    "§7档位：" + card.tier.getDisplay(),
-                    "§7数量：§f" + card.totalUnits() + " 个（1 格）",
-                    "§7当前命中率：§e" + PoolItemService.formatPercent(plugin.getPoolItems().probability(card)),
-                    "§7放入时间：§f" + TimeText.dateTime(card.createdAt),
-                    "",
-                    "§e左键：把物品名称发到聊天栏",
-                    "§c右键：撤回这件投稿（物品退回）"));
+            put(LIST_START + i, Icons.make(Material.PAPER, 0, msg.get("mypool.item.name"),
+                    msg.list("mypool.item.lore", "channel", plugin.getPoolItems().channelLabel(card.channel),
+                            "tier", card.tier.getDisplay(), "count", card.totalUnits(),
+                            "chance", PoolItemService.formatPercent(plugin.getPoolItems().probability(card)),
+                            "time", TimeText.dateTime(card.createdAt))));
         }
-        put(45, Icons.arrow());
-        put(48, page > 0 ? Icons.make(Material.BOOK, 0, "§a上一页", "§7点击翻到上一页")
-                : Icons.make(Material.BOOK, 0, "§7上一页", "§8已经是第一页"));
-        put(49, Icons.make(Material.PAPER, 0, "§e第 " + (page + 1) + " / " + pages + " 页",
-                "§7我的投稿共 " + all.size() + " 格"));
-        put(50, page + 1 < pages ? Icons.make(Material.BOOK, 0, "§a下一页", "§7点击翻到下一页")
-                : Icons.make(Material.BOOK, 0, "§7下一页", "§8已经是最后一页"));
-        put(53, Icons.refresh());
+        put(45, Icons.arrow(msg));
+        put(48, page > 0 ? Icons.prev(msg) : Icons.prevDisabled(msg));
+        put(49, Icons.make(Material.PAPER, 0, msg.get("mypool.page.name", "page", page + 1, "pages", pages),
+                msg.list("mypool.page.lore", "total", all.size())));
+        put(50, page + 1 < pages ? Icons.next(msg) : Icons.nextDisabled(msg));
+        put(53, Icons.refresh(msg));
     }
 
     @Override
     protected void onClick(InventoryClickEvent event) {
+        Messages msg = plugin.getMessages();
         int raw = event.getRawSlot();
         if (raw < 0 || raw >= SIZE) {
             return;
@@ -106,11 +101,11 @@ public final class MyPoolMenu extends BaseMenu {
             if (event.isRightClick()) {
                 String err = plugin.getPoolItems().withdraw(viewer, card.id);
                 if (err != null) {
-                    viewer.sendMessage(Text.c("&c[奖池投稿] " + err));
+                    viewer.sendMessage(msg.get("mypool.withdraw.error", "reason", err));
                 }
                 render();
             } else {
-                viewer.sendMessage(Text.c("&e[奖池物品] &f" + card.describe()));
+                viewer.sendMessage(msg.get("mypool.click.chat", "item", card.describe()));
             }
         }
     }

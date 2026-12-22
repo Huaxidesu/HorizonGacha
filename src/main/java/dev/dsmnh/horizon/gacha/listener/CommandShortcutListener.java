@@ -9,7 +9,7 @@ import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
 
-/** 玩家指令快捷方式：/抽卡 与 /参加，与聊天关键词走同一入口。 */
+/** 玩家指令快捷方式：/抽卡、/参加、/抢红包，与聊天关键词走同一入口。 */
 public final class CommandShortcutListener implements Listener {
 
     private final HorizonGachaPlugin plugin;
@@ -31,7 +31,8 @@ public final class CommandShortcutListener implements Listener {
         final String body = trimmed.substring(1).trim();
         final boolean draw = "抽卡".equals(body);
         final boolean join = "参加".equals(body);
-        if (!draw && !join) {
+        final boolean grab = "抢红包".equals(body);
+        if (!draw && !join && !grab) {
             return;
         }
         event.setCancelled(true);
@@ -45,8 +46,10 @@ public final class CommandShortcutListener implements Listener {
                 try {
                     if (draw) {
                         plugin.getGacha().selfDraw(player);
-                    } else {
+                    } else if (join) {
                         plugin.getLottery().join(player);
+                    } else {
+                        plugin.getRedEnvelopes().claimAny(player);
                     }
                 } catch (Throwable t) {
                     plugin.getLogger().warning("处理指令快捷方式失败: " + t);

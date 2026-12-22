@@ -42,6 +42,7 @@ public final class GachaSettings {
     public final int groupPoolSize;
     public final int groupPollIntervalTicks;
     public final boolean groupSharedDailyLimit;
+    public final String messageStyle;
 
     public GachaSettings(FileConfiguration c) {
         defaultTarget = c.getString("gacha.target-player", "");
@@ -87,6 +88,8 @@ public final class GachaSettings {
         groupPoolSize = positive(c.getInt("group.mysql.pool-size", 4), 4);
         groupPollIntervalTicks = positive(c.getInt("group.poll-interval-ticks", 20), 20);
         groupSharedDailyLimit = c.getBoolean("group.shared-daily-limit", true);
+        String ms = c.getString("messages.style", "whale");
+        messageStyle = ms == null || ms.trim().isEmpty() ? "whale" : ms.trim();
     }
 
     private static int positive(int value, int def) {

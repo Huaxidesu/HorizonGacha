@@ -145,20 +145,20 @@ public final class RedEnvelope {
         return CLOSE_EXPIRED.equals(closeReason) || CLOSE_CANCELED.equals(closeReason);
     }
 
-    /** 给菜单用的状态文字（不带颜色）。 */
-    public String statusText(long now) {
+    /** 给菜单用的状态文案键，由 Messages 解析。 */
+    public String statusKey(long now) {
         if (!closed && now >= expiresAt) {
-            return "已过期";
+            return "red.status.expired";
         }
         if (CLOSE_COMPLETED.equals(closeReason)) {
-            return "已抢完";
+            return "red.status.completed";
         }
         if (CLOSE_EXPIRED.equals(closeReason)) {
-            return "已过期";
+            return "red.status.expired";
         }
         if (CLOSE_CANCELED.equals(closeReason)) {
-            return "已撤回";
+            return "red.status.canceled";
         }
-        return "可抢";
+        return "red.status.open";
     }
 }

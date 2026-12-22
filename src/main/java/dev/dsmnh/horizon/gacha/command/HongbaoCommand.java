@@ -20,13 +20,14 @@ public final class HongbaoCommand implements CommandExecutor {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player)) {
-            sender.sendMessage("§c[红包] 这个命令只能在游戏里由玩家使用。");
+            sender.sendMessage(plugin.getMessages().get("common.player_only"));
             return true;
         }
         Player player = (Player) sender;
         try {
             plugin.getRedEnvelopes().deliverPendingRefunds(player);
             plugin.getPoolItems().deliverPending(player);
+            plugin.getLottery().deliverPendingAwards(player);
         } catch (Throwable t) {
             plugin.getLogger().warning("打开菜单时退回待退物品失败: " + t);
         }

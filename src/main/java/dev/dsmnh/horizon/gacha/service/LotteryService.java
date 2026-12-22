@@ -3,12 +3,10 @@ package dev.dsmnh.horizon.gacha.service;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.Set;
 
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
@@ -17,12 +15,13 @@ import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
 import dev.dsmnh.horizon.gacha.data.GameData;
 import dev.dsmnh.horizon.gacha.data.PoolItem;
 import dev.dsmnh.horizon.gacha.model.BuffPick;
-import dev.dsmnh.horizon.gacha.model.DrawOutcome;
 import dev.dsmnh.horizon.gacha.model.BuffPool;
-import dev.dsmnh.horizon.gacha.util.Text;
+import dev.dsmnh.horizon.gacha.model.DrawOutcome;
+import dev.dsmnh.horizon.gacha.model.Tier;
+import dev.dsmnh.horizon.gacha.util.Messages;
 import dev.dsmnh.horizon.gacha.util.TimeText;
 
-/** 每 6 小时一轮的「超级大乐透」：报名、两段提醒、按名额有放回开奖。 */
+/** 超级大乐透：报名、提醒、开奖、离线待发奖励上线补发；群组模式委托 GroupService。 */
 public final class LotteryService {
 
     private final HorizonGachaPlugin plugin;
@@ -106,40 +105,29 @@ public final class LotteryService {
         }
     }
 
-    private String poolText() {
-        int joined = lot().entered.size();
-        int slots = Math.max(plugin.getSettings().lotteryMinSlots, joined * plugin.getSettings().lotterySlotsPerEntry);
-        return "§f（当前 §e" + joined + "§r §f人参与 · 奖池 §e" + slots + "§r §f条）§r";
-    }
-
     private void say(String line) {
         Bukkit.broadcastMessage(line);
     }
 
     private void announceOpen() {
+        Messages msg = plugin.getMessages();
         GameData.Lottery lot = lot();
-        say("§6★☆ 超 级 大 乐 透 ☆★§r");
-        say(GachaService.PREFIX + " 哼哼~ 第 §e" + lot.round + "§r 期大乐透开始咯，"
-                + (plugin.getSettings().lotteryPeriodHours) + " 小时后开奖！不会吧不会吧，还有杂鱼不知道怎么报名？"
-                + "在聊天栏打 §e参加§r 两个字就行啦，本姑娘大发慈悲教你们一次，"
-                + "记不住的杂鱼活该错过~♡ " + poolText());
+        int joined = lot.entered.size();
+        int slots = Math.max(plugin.getSettings().lotteryMinSlots, joined * plugin.getSettings().lotterySlotsPerEntry);
+        say(msg.get("lottery.open.title"));
+        say(msg.get("lottery.open.body", "prefix", msg.get("gacha.prefix"), "round", lot.round,
+                "hours", plugin.getSettings().lotteryPeriodHours, "joined", joined, "slots", slots));
     }
 
     private void remind(String label, String key) {
+        Messages msg = plugin.getMessages();
         GameData.Lottery lot = lot();
-        String body;
-        if ("remindHalf".equals(key)) {
-            body = "诶——？都三个小时了，第 §e" + lot.round + "§r 期大乐透只剩最后 3 小时咯？"
-                    + "还没报名的杂鱼，脑子是纸糊的吗，连 §e参加§r 两个字都不会打？"
-                    + "在聊天栏打出来就能报名啦，本姑娘才没有催你们呢~♡";
-        } else if ("remindTen".equals(key)) {
-            body = "哇啊——只剩最后 10 分钟了哦？还没报名的杂鱼该不会要偷偷哭鼻子了吧~ "
-                    + "在聊天栏打 §e参加§r 两个字还能赶上，本姑娘大发慈悲提醒你最后一次，"
-                    + "错过就别怪人家啦~♡";
-        } else {
-            body = "诶——？第 §e" + lot.round + "§r 期大乐透只剩最后 " + label + " 咯？";
-        }
-        say(GachaService.PREFIX + " " + body + " " + poolText());
+        int joined = lot.entered.size();
+        int slots = Math.max(plugin.getSettings().lotteryMinSlots, joined * plugin.getSettings().lotterySlotsPerEntry);
+        String bodyKey = "remindHalf".equals(key) ? "lottery.remind.half.body"
+                : ("remindTen".equals(key) ? "lottery.remind.ten.body" : "lottery.remind.other.body");
+        say(msg.get(bodyKey, "prefix", msg.get("gacha.prefix"), "round", lot.round, "label", label,
+                "joined", joined, "slots", slots));
         if ("remindHalf".equals(key)) {
             lot.remindHalf = true;
         } else if ("remindTen".equals(key)) {
@@ -152,28 +140,25 @@ public final class LotteryService {
         if (groupActive()) {
             return plugin.getGroup().joinLottery(player);
         }
+        Messages msg = plugin.getMessages();
         long now = System.currentTimeMillis();
         GameData.Lottery lot = lot();
         if (lot.end == 0L || now < lot.start || now >= lot.end) {
             long nxt = lot.start > now ? lot.start : lot.start + plugin.getSettings().lotteryPeriodMillis();
-            player.sendMessage(Text.c("&e[大乐透] 诶——？现在不在报名期哦杂鱼，连时间都看不清吗？下一期 "
-                    + TimeText.clockShort(nxt) + " 开始，别再错过了~♡"));
+            player.sendMessage(msg.get("lottery.join.not_open", "next", TimeText.clockShort(nxt)));
             return false;
         }
         String id = player.getUniqueId().toString();
         if (lot.entered.containsKey(id)) {
-            player.sendMessage(Text.c("&e[大乐透] 哼哼~ 杂鱼你已经报名过了，这么贪心是想中两份吗？"
-                    + "可惜本姑娘不给你这个机会~♡"));
+            player.sendMessage(msg.get("lottery.join.already"));
             return false;
         }
         lot.entered.put(id, player.getName());
         plugin.getStore().save();
-        player.sendMessage(Text.c("&a[大乐透] 诶嘿~ 报名成功！杂鱼你已入场，" + TimeText.mmss(lot.end - now)
-                + " 后开奖，乖乖等着本姑娘临幸吧~♡"));
-        plugin.getGacha().dispatch("title " + player.getName()
-                + " title {\"text\":\"§a报名成功\",\"color\":\"green\"}");
-        plugin.getGacha().dispatch("title " + player.getName()
-                + " subtitle {\"text\":\"§e第 " + lot.round + " 期大乐透 · 已入场~♡\",\"color\":\"yellow\"}");
+        player.sendMessage(msg.get("lottery.join.success", "left", TimeText.mmss(lot.end - now)));
+        plugin.getGacha().dispatch("title " + player.getName() + " title " + msg.get("lottery.join.title.json"));
+        plugin.getGacha().dispatch("title " + player.getName() + " subtitle "
+                + msg.get("lottery.join.subtitle.json", "round", lot.round));
         return true;
     }
 
@@ -185,19 +170,32 @@ public final class LotteryService {
     }
 
     public String phase(long now) {
+        Messages msg = plugin.getMessages();
         if (groupActive()) {
-            return plugin.getGroup().lotteryPhase(now);
+            long start = plugin.getGroup().currentLotteryStart();
+            long end = plugin.getGroup().currentLotteryEnd();
+            if (end == 0L) {
+                return msg.get("lottery.phase.uninit");
+            }
+            if (now >= end) {
+                return msg.get("lottery.phase.pending");
+            }
+            if (now < start) {
+                return msg.get("lottery.phase.waiting");
+            }
+            return msg.get("lottery.phase.signup");
         }
-        if (lot().end == 0L) {
-            return "未初始化";
+        GameData.Lottery lot = lot();
+        if (lot.end == 0L) {
+            return msg.get("lottery.phase.uninit");
         }
-        if (now >= lot().end) {
-            return "待开奖";
+        if (now >= lot.end) {
+            return msg.get("lottery.phase.pending");
         }
-        if (now < lot().start) {
-            return "等待报名";
+        if (now < lot.start) {
+            return msg.get("lottery.phase.waiting");
         }
-        return "报名中";
+        return msg.get("lottery.phase.signup");
     }
 
     public int slotCount() {
@@ -223,34 +221,40 @@ public final class LotteryService {
         return groupActive() ? plugin.getGroup().currentLotteryEnteredCount() : lot().entered.size();
     }
 
+    public long currentStart() {
+        return groupActive() ? plugin.getGroup().currentLotteryStart() : lot().start;
+    }
+
     public long currentEnd() {
         return groupActive() ? plugin.getGroup().currentLotteryEnd() : lot().end;
     }
 
-    public String statusLine(long now) {
+    public List<String> enteredNames() {
         if (groupActive()) {
-            return plugin.getGroup().lotteryStatusLine(now);
+            return plugin.getGroup().currentLotteryEnteredNames();
         }
-        GameData.Lottery lot = lot();
-        return "§6[ckadmin] 大乐透第 " + lot.round + " 期 | " + phase(now) + " | 报名 " + lot.entered.size()
-                + " 人 | 开奖 " + TimeText.clock(lot.end) + " | 预计名额 " + slotCount()
-                + " (保底" + plugin.getSettings().lotteryMinSlots + ") | 下期 "
-                + TimeText.clockShort(nextStart(now)) + "§r";
+        return new ArrayList<String>(lot().entered.values());
+    }
+
+    public String statusLine(long now) {
+        Messages msg = plugin.getMessages();
+        return msg.get("lottery.status_line", "round", currentRoundNo(), "phase", phase(now),
+                "joined", enteredCount(), "end", TimeText.clock(currentEnd()), "slots", slotCount(),
+                "min", plugin.getSettings().lotteryMinSlots, "next", TimeText.clockShort(nextStart(now)));
     }
 
     public boolean draw(long now) {
         if (groupActive()) {
             return plugin.getGroup().drawLottery(now);
         }
+        Messages msg = plugin.getMessages();
         GameData.Lottery lot = lot();
         List<Map.Entry<String, String>> entries = new ArrayList<Map.Entry<String, String>>(lot.entered.entrySet());
         int joined = entries.size();
         int roundNo = lot.round;
         if (entries.isEmpty()) {
-            say(GachaService.PREFIX + " §d噗——§r第 §e" + roundNo + "§r 期一只报名的杂鱼都没有？"
-                    + "§c不会吧不会吧§r，连报名都不会，你们这些杂鱼是摆设吗？"
-                    + "§b特等奖「天选之人 · 清空全部扭曲」§r要超过 §e30§r 人才开，"
-                    + "连人都凑不齐，§c哼，本姑娘才不稀罕~♡§r");
+            say(msg.get("lottery.draw.empty", "prefix", msg.get("gacha.prefix"), "round", roundNo,
+                    "threshold", plugin.getSettings().lotterySpecialThreshold));
             plugin.getLogger().info("大乐透第 " + roundNo + " 期流局（无人报名）");
             initRound(now, false);
             return false;
@@ -259,11 +263,6 @@ public final class LotteryService {
         List<BuffPick> hiPool = BuffPool.highTierPool();
         int slots = Math.max(plugin.getSettings().lotteryMinSlots,
                 joined * plugin.getSettings().lotterySlotsPerEntry);
-        Set<String> online = new HashSet<String>();
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            online.add(p.getUniqueId().toString());
-        }
-
         String[] drawn = new String[slots];
         for (int i = 0; i < slots; i++) {
             drawn[i] = entries.get(random.nextInt(entries.size())).getKey();
@@ -278,17 +277,16 @@ public final class LotteryService {
             nameById.put(e.getKey(), e.getValue());
         }
 
-        List<PoolItem> cardPool = new ArrayList<PoolItem>(
-                plugin.getPoolItems().byChannel(PoolItem.CHANNEL_LOTTERY));
+        List<PoolItem> cardPool = new ArrayList<PoolItem>(plugin.getPoolItems().byChannel(PoolItem.CHANNEL_LOTTERY));
         Map<String, List<DrawOutcome>> wins = new LinkedHashMap<String, List<DrawOutcome>>();
+        long createdAt = System.currentTimeMillis();
         for (Map.Entry<String, Integer> ce : counts.entrySet()) {
             String who = ce.getKey();
-            Player p = online.contains(who) ? Bukkit.getPlayer(java.util.UUID.fromString(who)) : null;
             List<DrawOutcome> picks = new ArrayList<DrawOutcome>();
             wins.put(who, picks);
             for (int i = 0; i < ce.getValue(); i++) {
                 DrawOutcome outcome;
-                if (p != null && !cardPool.isEmpty()) {
+                if (!cardPool.isEmpty()) {
                     int idx = random.nextInt(hiPool.size() + cardPool.size());
                     if (idx < hiPool.size()) {
                         outcome = new DrawOutcome(hiPool.get(idx), null);
@@ -300,37 +298,33 @@ public final class LotteryService {
                     outcome = new DrawOutcome(hiPool.get(random.nextInt(hiPool.size())), null);
                 }
                 picks.add(outcome);
-                if (p != null) {
-                    try {
-                        plugin.getGacha().grantOutcome(p, outcome, "大乐透", false, false);
-                    } catch (Throwable t) {
-                        plugin.getLogger().warning("大乐透发奖失败: " + nameById.get(who) + " " + t);
-                    }
-                }
+                recordAward(who, nameById.get(who), roundNo, outcome, createdAt);
             }
         }
 
         String chosen = null;
+        String chosenId = null;
         if (joined > plugin.getSettings().lotterySpecialThreshold) {
-            List<Map.Entry<String, String>> pool = new ArrayList<Map.Entry<String, String>>();
-            for (Map.Entry<String, String> e : entries) {
-                if (online.contains(e.getKey())) {
-                    pool.add(e);
-                }
-            }
-            if (pool.isEmpty()) {
-                pool = entries;
-            }
-            Map.Entry<String, String> pick = pool.get(random.nextInt(pool.size()));
+            Map.Entry<String, String> pick = entries.get(random.nextInt(entries.size()));
             chosen = pick.getValue();
-            plugin.getGacha().dispatch("thaumcraft warp " + chosen + " set 0 ALL");
-            plugin.getLogger().info("大乐透第 " + roundNo + " 期天选之人：" + chosen + "（已清空全部扭曲）");
+            chosenId = pick.getKey();
+            GameData.LotteryAward a = new GameData.LotteryAward();
+            a.id = plugin.getData().nextLotteryAwardId++;
+            a.roundNo = roundNo;
+            a.playerId = chosenId;
+            a.playerName = chosen;
+            a.prizeType = "warp";
+            a.buffName = chosen;
+            a.createdAt = createdAt;
+            plugin.getData().lotteryAwards.add(a);
+            plugin.getLogger().info("大乐透第 " + roundNo + " 期天选之人：" + chosen);
         }
 
-        say(GachaService.PREFIX + " §d★ 超 级 大 乐 透 开 奖 ★§r");
-        say(GachaService.PREFIX + " §d嘻嘻§r，本期就 §e" + joined + "§r 只杂鱼报名，奖品 §c" + slots + "§r 份~ "
-                + "§b本姑娘大发慈悲§r从报名杂鱼里乱抽，中几条全看你们的运气，"
-                + "§c抽不中的杂鱼可别哭鼻子哦~♡§r");
+        // 先把所有奖励与投稿物品扣减写入存档，再给在线玩家发放；离线玩家上线后补发。
+        plugin.getStore().save();
+
+        say(msg.get("lottery.draw.title", "prefix", msg.get("gacha.prefix")));
+        say(msg.get("lottery.draw.intro", "prefix", msg.get("gacha.prefix"), "joined", joined, "slots", slots));
 
         List<Map.Entry<String, List<DrawOutcome>>> ordered = new ArrayList<Map.Entry<String, List<DrawOutcome>>>(wins.entrySet());
         Collections.sort(ordered, new Comparator<Map.Entry<String, List<DrawOutcome>>>() {
@@ -345,49 +339,32 @@ public final class LotteryService {
             StringBuilder names = new StringBuilder();
             for (int j = 0; j < picks.size() && j < 3; j++) {
                 if (j > 0) {
-                    names.append("、");
+                    names.append(msg.get("common.list_sep"));
                 }
-                names.append(outcomeText(picks.get(j)));
+                names.append(outcomeText(outcomeTextArgs(picks.get(j))));
             }
-            String more = picks.size() > 3 ? " 等" + picks.size() + "件" : "";
-            say(GachaService.PREFIX + " §b" + nameById.get(e.getKey()) + "§r §c×" + picks.size()
-                    + "§r §e(" + names + more + ")§r");
+            String more = picks.size() > 3 ? msg.get("lottery.draw.more", "count", picks.size() - 3) : "";
+            say(msg.get("lottery.draw.winner_line", "prefix", msg.get("gacha.prefix"),
+                    "player", nameById.get(e.getKey()), "count", picks.size(), "names", names.toString(), "more", more));
         }
 
         if (chosen != null) {
-            say(GachaService.PREFIX + " §d★ 天选之人：§f" + chosen + "§r §d★ §b诶嘿~ 就你啦杂鱼！§r"
-                    + "§a本姑娘今天心情好，大发慈悲把你身上的扭曲全清了§r，"
-                    + "§c还不快双手合十谢谢本姑娘~♡§r");
-            Player p = Bukkit.getPlayerExact(chosen);
-            if (p != null) {
-                p.sendMessage(Text.c("&d[大乐透] ★ 天选之人 ★ §b诶嘿~§r 杂鱼你就是本期的天选之人！"
-                        + "§a本姑娘大发慈悲，把你身上的扭曲全清了§r，§c还不快感恩戴德~♡§r"));
-            }
+            say(msg.get("lottery.draw.warp", "prefix", msg.get("gacha.prefix"), "chosen", chosen));
         } else {
-            say(GachaService.PREFIX + " §d诶——？§r本期才 §e" + joined + "§r 只杂鱼报名，"
-                    + "§b特等奖「天选之人 · 清空全部扭曲」§r要超过 §e30§r 人才能开哦？"
-                    + "§c连人数都凑不齐，你们这些杂鱼真是没用呢~§r "
-                    + "§a下期多叫点杂鱼朋友来，本姑娘心情好就大发慈悲开一次~♡§r");
+            say(msg.get("lottery.draw.no_warp", "prefix", msg.get("gacha.prefix"), "joined", joined,
+                    "threshold", plugin.getSettings().lotterySpecialThreshold));
         }
 
-        for (Map.Entry<String, List<DrawOutcome>> e : wins.entrySet()) {
-            Player p = Bukkit.getPlayer(java.util.UUID.fromString(e.getKey()));
-            if (p == null) {
-                continue;
+        // 在线中奖者立即发放（包含本期之前遗留的待发奖励）；离线中奖者等待上线补发。
+        for (String who : wins.keySet()) {
+            Player p = onlinePlayer(who);
+            if (p != null) {
+                deliverPendingAwards(p);
             }
-            List<DrawOutcome> picks = e.getValue();
-            StringBuilder lines = new StringBuilder();
-            for (int i = 0; i < picks.size() && i < 10; i++) {
-                if (i > 0) {
-                    lines.append("、");
-                }
-                lines.append(outcomeText(picks.get(i)));
-            }
-            if (picks.size() > 10) {
-                lines.append(" 等").append(picks.size()).append("件");
-            }
-            p.sendMessage(Text.c("&a[大乐透] §b诶嘿~§r 杂鱼你中了 §e" + picks.size() + "§r 条！§f" + lines
-                    + "§r §d本姑娘大发慈悲赏你的§r，§c还不快磕头谢恩，嘻嘻~♡§r"));
+        }
+        Player warpPlayer = chosenId == null ? null : onlinePlayer(chosenId);
+        if (warpPlayer != null) {
+            deliverPendingAwards(warpPlayer);
         }
 
         plugin.getLogger().info("大乐透第 " + roundNo + " 期开奖：" + joined + " 人报名，" + slots + " 个名额，"
@@ -396,11 +373,133 @@ public final class LotteryService {
         return true;
     }
 
-    private static String outcomeText(DrawOutcome outcome) {
+    private void recordAward(String uuid, String name, int roundNo, DrawOutcome outcome, long now) {
+        GameData.LotteryAward a = new GameData.LotteryAward();
+        a.id = plugin.getData().nextLotteryAwardId++;
+        a.roundNo = roundNo;
+        a.playerId = uuid;
+        a.playerName = name;
+        a.createdAt = now;
         if (outcome.isCard()) {
-            return outcome.card.tier.getLabel() + " " + outcome.card.describe() + "（" + outcome.card.donorName + " 投稿）";
+            PoolItem card = outcome.card;
+            a.prizeType = "item";
+            a.buffTier = card.tier.name();
+            a.buffName = card.describe();
+            a.extra = card.donorName;
+            a.item = card.item == null ? null : card.item.clone();
+            plugin.getData().poolItems.remove(card);
+        } else {
+            BuffPick pick = outcome.pick;
+            a.prizeType = "buff";
+            a.buffTier = pick.tier.name();
+            a.buffId = pick.potionId;
+            a.amplifier = pick.amplifier;
+            a.buffName = pick.name;
+            a.buffAction = pick.action.name();
         }
-        return outcome.pick.tier.getLabel() + " " + outcome.pick.name;
+        plugin.getData().lotteryAwards.add(a);
     }
 
+    private static Player onlinePlayer(String uuid) {
+        try {
+            return Bukkit.getPlayer(java.util.UUID.fromString(uuid));
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 玩家上线或打开主菜单时调用：发放该玩家全部待发大乐透奖励，并按期数私聊明细。 */
+    public void deliverPendingAwards(Player player) {
+        if (player == null || !player.isOnline()) {
+            return;
+        }
+        if (groupActive()) {
+            plugin.getGroup().deliverPendingAwards(player);
+            return;
+        }
+        Messages msg = plugin.getMessages();
+        String id = player.getUniqueId().toString();
+        List<GameData.LotteryAward> matches = new ArrayList<GameData.LotteryAward>();
+        for (GameData.LotteryAward a : plugin.getData().lotteryAwards) {
+            if (id.equals(a.playerId)) {
+                matches.add(a);
+            }
+        }
+        if (matches.isEmpty()) {
+            return;
+        }
+        // 先落盘扣除待发记录，再发放，确保重复登录或崩服重试不会重复发放。
+        plugin.getData().lotteryAwards.removeAll(matches);
+        plugin.getStore().save();
+
+        Map<Integer, List<String>> summaries = new LinkedHashMap<Integer, List<String>>();
+        for (GameData.LotteryAward a : matches) {
+            List<String> picks = summaries.get(a.roundNo);
+            if (picks == null) {
+                picks = new ArrayList<String>();
+                summaries.put(a.roundNo, picks);
+            }
+            try {
+                if ("warp".equals(a.prizeType)) {
+                    plugin.getGacha().dispatch("thaumcraft warp " + player.getName() + " set 0 ALL");
+                    player.sendMessage(msg.get("lottery.reward.warp_private"));
+                    picks.add(msg.get("lottery.outcome.warp"));
+                } else if ("item".equals(a.prizeType)) {
+                    PoolItem card = new PoolItem();
+                    card.channel = PoolItem.CHANNEL_LOTTERY;
+                    card.donorName = a.extra == null ? "" : a.extra;
+                    card.tier = Tier.valueOf(a.buffTier);
+                    card.item = a.item == null ? null : a.item.clone();
+                    if (card.item == null) {
+                        plugin.getLogger().warning("大乐透待发投稿物品为空: award #" + a.id);
+                        continue;
+                    }
+                    DrawOutcome outcome = new DrawOutcome(null, card);
+                    plugin.getGacha().grantOutcome(player, outcome, msg.get("lottery.reason.normal"), false, false);
+                    picks.add(msg.get("lottery.outcome.card", "tier", card.tier.getDisplay(),
+                            "item", card.describe(), "donor", card.donorName));
+                } else {
+                    BuffPick pick = new BuffPick(a.buffId, a.amplifier, a.buffName, Tier.valueOf(a.buffTier),
+                            BuffPick.Action.valueOf(a.buffAction));
+                    DrawOutcome outcome = new DrawOutcome(pick, null);
+                    plugin.getGacha().grantOutcome(player, outcome, msg.get("lottery.reason.normal"), false, false);
+                    picks.add(msg.get("lottery.outcome.buff", "tier", pick.tier.getDisplay(), "name", pick.name));
+                }
+            } catch (Throwable t) {
+                plugin.getLogger().warning("大乐透待发奖励 #" + a.id + " 发放失败: " + t);
+            }
+        }
+        for (Map.Entry<Integer, List<String>> e : summaries.entrySet()) {
+            List<String> picks = e.getValue();
+            if (picks.isEmpty()) {
+                continue;
+            }
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < picks.size() && i < 10; i++) {
+                if (i > 0) {
+                    sb.append(msg.get("common.list_sep"));
+                }
+                sb.append(picks.get(i));
+            }
+            if (picks.size() > 10) {
+                sb.append(msg.get("lottery.reward.more", "count", picks.size() - 10));
+            }
+            player.sendMessage(msg.get("lottery.reward.message", "round", e.getKey(), "count", picks.size(), "picks", sb.toString()));
+        }
+    }
+
+    private String[] outcomeTextArgs(DrawOutcome outcome) {
+        if (outcome.isCard()) {
+            return new String[]{"card", outcome.card.tier.getDisplay(), outcome.card.describe(), outcome.card.donorName};
+        }
+        return new String[]{"buff", outcome.pick.tier.getDisplay(), outcome.pick.name};
+    }
+
+    private String outcomeText(String[] args) {
+        Messages msg = plugin.getMessages();
+        if ("card".equals(args[0])) {
+            return msg.get("lottery.outcome.card", "tier", args[1], "item", args[2], "donor", args[3]);
+        }
+        return msg.get("lottery.outcome.buff", "tier", args[1], "name", args[2]);
+    }
 }

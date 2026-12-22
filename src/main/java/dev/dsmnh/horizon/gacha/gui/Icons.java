@@ -1,16 +1,23 @@
 package dev.dsmnh.horizon.gacha.gui;
 
 import java.util.Arrays;
+import java.util.List;
 
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
 
+import dev.dsmnh.horizon.gacha.util.Messages;
+
 /** 菜单图标构造的小工具。 */
 public final class Icons {
 
     private Icons() {
+    }
+
+    public static ItemStack make(Material material, int data, String name, List<String> lore) {
+        return make(material, data, name, lore == null ? new String[0] : lore.toArray(new String[lore.size()]));
     }
 
     public static ItemStack make(Material material, int data, String name, String... lore) {
@@ -36,24 +43,36 @@ public final class Icons {
         return pane(15);
     }
 
-    public static ItemStack arrow() {
-        return make(Material.ARROW, 0, "§7返回主菜单", "§e点击返回");
+    public static ItemStack arrow(Messages msg) {
+        return make(Material.ARROW, 0, msg.get("common.back.name"), msg.list("common.back.lore"));
     }
 
-    public static ItemStack prev() {
-        return make(Material.ARROW, 0, "§a上一页", "§7点击翻页");
+    public static ItemStack prev(Messages msg) {
+        return make(Material.BOOK, 0, msg.get("common.prev.name"), msg.list("common.prev.lore"));
     }
 
-    public static ItemStack next() {
-        return make(Material.ARROW, 0, "§a下一页", "§7点击翻页");
+    public static ItemStack next(Messages msg) {
+        return make(Material.BOOK, 0, msg.get("common.next.name"), msg.list("common.next.lore"));
     }
 
-    public static ItemStack refresh() {
-        return make(Material.FEATHER, 0, "§b刷新列表", "§7点击重新读取");
+    public static ItemStack prevDisabled(Messages msg) {
+        return make(Material.BOOK, 0, msg.get("common.prev.disabled.name"), msg.list("common.prev.disabled.lore"));
     }
 
-    public static ItemStack close() {
-        return make(Material.REDSTONE_BLOCK, 0, "§c关闭菜单", "§7点击关闭");
+    public static ItemStack nextDisabled(Messages msg) {
+        return make(Material.BOOK, 0, msg.get("common.next.disabled.name"), msg.list("common.next.disabled.lore"));
+    }
+
+    public static ItemStack refresh(Messages msg) {
+        return make(Material.FEATHER, 0, msg.get("common.refresh.name"), msg.list("common.refresh.lore"));
+    }
+
+    public static ItemStack close(Messages msg) {
+        return make(Material.REDSTONE_BLOCK, 0, msg.get("common.close.name"), msg.list("common.close.lore"));
+    }
+
+    public static ItemStack skull(String owner, String name, List<String> lore) {
+        return skull(owner, name, lore == null ? new String[0] : lore.toArray(new String[lore.size()]));
     }
 
     public static ItemStack skull(String owner, String name, String... lore) {

@@ -6,55 +6,35 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
 import dev.dsmnh.horizon.gacha.data.PoolItem;
-import dev.dsmnh.horizon.gacha.service.PoolItemService;
+import dev.dsmnh.horizon.gacha.util.Messages;
 
 /** 奖池投稿中心：投稿入口、两类奖池列表、我的投稿。 */
 public final class PoolHubMenu extends BaseMenu {
 
     public PoolHubMenu(HorizonGachaPlugin plugin, Player viewer) {
-        super(plugin, viewer, "§6奖池投稿");
+        super(plugin, viewer, plugin.getMessages().get("poolhub.title"));
         render();
     }
 
     private void render() {
+        Messages msg = plugin.getMessages();
         for (int i = 0; i < SIZE; i++) {
             put(i, Icons.border());
         }
         int gachaCount = plugin.getPoolItems().countChannel(PoolItem.CHANNEL_GACHA);
         int lotteryCount = plugin.getPoolItems().countChannel(PoolItem.CHANNEL_LOTTERY);
-        put(10, Icons.make(Material.GOLD_INGOT, 0, "§6放进抽卡池",
-                "§7把物品放进抽卡池，选择 SSR / S / A / B / C / D / E 档。",
-                "§7抽卡时按档位概率抽中，抽中的人拿走物品。",
-                "§7每个格子算一个独立奖池物品。",
-                "§7当前抽卡池：§e" + gachaCount + "§7 格玩家投稿",
-                "",
-                "§e点击进入投稿页"));
-        put(12, Icons.make(Material.GOLD_BLOCK, 0, "§6放进大乐透池",
-                "§7把物品放进大乐透奖池，只能选 SSR / S / A / B 档。",
-                "§7大乐透开奖时按高档池规则抽取。",
-                "§7当前大乐透池：§e" + lotteryCount + "§7 格玩家投稿",
-                "",
-                "§e点击进入投稿页"));
-        put(14, Icons.make(Material.PAPER, 0, "§e抽卡池列表",
-                "§7查看玩家放进抽卡池的物品。",
-                "§7点击条目会在聊天栏显示物品名称。",
-                "§7当前共 §e" + gachaCount + "§7 格",
-                "",
-                "§e点击查看"));
-        put(16, Icons.make(Material.PAPER, 0, "§e大乐透池列表",
-                "§7查看玩家放进大乐透池的物品。",
-                "§7点击条目会在聊天栏显示物品名称。",
-                "§7当前共 §e" + lotteryCount + "§7 格",
-                "",
-                "§e点击查看"));
-        put(28, Icons.make(Material.BOOK, 0, "§b我的投稿",
-                "§7查看自己放进去、还没被抽中的物品。",
-                "§7右键可以撤回，物品会退回。",
-                "",
-                "§e点击查看"));
-        put(45, Icons.arrow());
-        put(49, Icons.close());
-        put(53, Icons.refresh());
+        put(10, Icons.make(Material.GOLD_INGOT, 0, msg.get("poolhub.gacha.name"),
+                msg.list("poolhub.gacha.lore", "count", gachaCount)));
+        put(12, Icons.make(Material.GOLD_BLOCK, 0, msg.get("poolhub.lottery.name"),
+                msg.list("poolhub.lottery.lore", "count", lotteryCount)));
+        put(14, Icons.make(Material.PAPER, 0, msg.get("poolhub.list.gacha.name"),
+                msg.list("poolhub.list.gacha.lore", "count", gachaCount)));
+        put(16, Icons.make(Material.PAPER, 0, msg.get("poolhub.list.lottery.name"),
+                msg.list("poolhub.list.lottery.lore", "count", lotteryCount)));
+        put(28, Icons.make(Material.BOOK, 0, msg.get("poolhub.my.name"), msg.list("poolhub.my.lore")));
+        put(45, Icons.arrow(msg));
+        put(49, Icons.close(msg));
+        put(53, Icons.refresh(msg));
     }
 
     @Override

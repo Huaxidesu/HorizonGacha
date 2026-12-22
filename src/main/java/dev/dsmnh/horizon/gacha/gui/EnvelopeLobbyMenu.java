@@ -9,6 +9,7 @@ import org.bukkit.inventory.ItemStack;
 
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
 import dev.dsmnh.horizon.gacha.data.RedEnvelope;
+import dev.dsmnh.horizon.gacha.util.Messages;
 import dev.dsmnh.horizon.gacha.util.TimeText;
 
 /** 抢红包大厅：每页 36 个可抢红包，左键抢一份或查看详情。 */
@@ -22,19 +23,17 @@ public final class EnvelopeLobbyMenu extends BaseMenu {
     private int page;
 
     public EnvelopeLobbyMenu(HorizonGachaPlugin plugin, org.bukkit.entity.Player viewer, int page) {
-        super(plugin, viewer, "§a抢红包 · 大厅");
+        super(plugin, viewer, plugin.getMessages().get("envlobby.title"));
         this.page = page;
         render();
     }
 
     private void render() {
+        Messages msg = plugin.getMessages();
         for (int i = 0; i < SIZE; i++) {
             put(i, Icons.border());
         }
-        List<RedEnvelope> all = new ArrayList<RedEnvelope>();
-        for (RedEnvelope env : plugin.getRedEnvelopes().activeEnvelopes(System.currentTimeMillis())) {
-            all.add(env);
-        }
+        List<RedEnvelope> all = new ArrayList<RedEnvelope>(plugin.getRedEnvelopes().activeEnvelopes(System.currentTimeMillis()));
         int pages = Math.max(1, (all.size() + PAGE_SIZE - 1) / PAGE_SIZE);
         if (page >= pages) {
             page = pages - 1;
@@ -43,51 +42,46 @@ public final class EnvelopeLobbyMenu extends BaseMenu {
             page = 0;
         }
 
-        put(4, Icons.make(Material.CHEST, 0, "§a红包大厅",
-                "§7当前有 §e" + all.size() + "§7 个可抢红包。",
-                "§7点击红包即抢一份，手快有手慢无。",
-                "§7每个红包每人只能抢一份。",
-                "§7过去没抢完的份数会自动退回。"));
+        put(4, Icons.make(Material.CHEST, 0, msg.get("envlobby.header.name"), msg.list("envlobby.header.lore", "count", all.size())));
         if (all.isEmpty()) {
-            put(22, Icons.make(Material.PAPER, 0, "§7暂时还没有可抢的红包",
-                    "§7输入 §e/红包§7 → 点 §6塞红包§7 发一个吧~"));
+            put(22, Icons.make(Material.PAPER, 0, msg.get("envlobby.empty.name"), msg.list("envlobby.empty.lore")));
         } else {
             int start = page * PAGE_SIZE;
             for (int i = 0; i < PAGE_SIZE && start + i < all.size(); i++) {
                 put(LIST_START + i, icon(all.get(start + i)));
             }
         }
-        put(45, Icons.arrow());
+        put(45, Icons.arrow(msg));
         if (page > 0) {
-            put(48, Icons.prev());
+            put(48, Icons.prev(msg));
         }
-        put(49, Icons.make(Material.PAPER, 0, "§7第 §e" + (page + 1) + "§7 / §e" + pages + "§7 页",
-                "§7共 §e" + all.size() + "§7 个可抢红包"));
+        put(49, Icons.make(Material.PAPER, 0, msg.get("envlobby.page.name", "page", page + 1, "pages", pages),
+                msg.list("envlobby.page.lore", "total", all.size())));
         if (page + 1 < pages) {
-            put(50, Icons.next());
+            put(50, Icons.next(msg));
         }
-        put(53, Icons.refresh());
+        put(53, Icons.refresh(msg));
     }
 
     private ItemStack icon(RedEnvelope env) {
+        Messages msg = plugin.getMessages();
         long now = System.currentTimeMillis();
-        String mode = env.lucky ? "§6拼手气红包" : "§e平分红包";
-        ArrayList<String> lore = new ArrayList<String>();
-        lore.add("§7剩余 §e" + env.remainingCount() + "§7 / 共 §e" + env.totalShares() + "§7 份");
-        lore.add("§7总件数 §e" + env.totalUnits + "§7 · 未抢 §e" + env.remainingUnits() + "§7 件");
-        lore.add("§7剩余时间 §e" + TimeText.mmss(env.expiresAt - now));
+        String mode = msg.get(env.lucky ? "envlobby.icon.lucky" : "envlobby.icon.equal");
+        ArrayList<String> lore = new ArrayList<String>(msg.list("envlobby.icon.lore.base",
+                "remaining", env.remainingCount(), "shares", env.totalShares(), "units", env.totalUnits,
+                "remainingUnits", env.remainingUnits(), "left", TimeText.mmss(env.expiresAt - now)));
         String uid = viewer.getUniqueId().toString();
         if (env.isCreator(uid) && !plugin.getSettings().redAllowCreatorClaim) {
-            lore.add("§7这是你自己塞的红包，不能自己抢");
-            lore.add("§e点击查看详情");
+            lore.add(msg.get("envlobby.icon.lore.own"));
+            lore.add(msg.get("envlobby.icon.lore.click_detail"));
         } else if (env.hasClaimed(uid)) {
-            lore.add("§7你已抢过这个红包");
-            lore.add("§e点击查看详情");
+            lore.add(msg.get("envlobby.icon.lore.claimed"));
+            lore.add(msg.get("envlobby.icon.lore.click_detail"));
         } else {
-            lore.add("§a左键点击抢一份！");
+            lore.add(msg.get("envlobby.icon.lore.click_claim"));
         }
         return Icons.make(Material.WOOL, env.lucky ? 14 : 1,
-                "§f" + env.creatorName + "§7 的" + mode, lore.toArray(new String[lore.size()]));
+                msg.get("envlobby.icon.name", "creator", env.creatorName, "mode", mode), lore);
     }
 
     @Override

@@ -23,9 +23,10 @@ import dev.dsmnh.horizon.gacha.data.PoolItem;
 import dev.dsmnh.horizon.gacha.data.RedEnvelope;
 import dev.dsmnh.horizon.gacha.model.BuffPool;
 import dev.dsmnh.horizon.gacha.model.Tier;
+import dev.dsmnh.horizon.gacha.util.ChatButtons;
 import dev.dsmnh.horizon.gacha.util.ItemCodec;
 import dev.dsmnh.horizon.gacha.util.ItemText;
-import dev.dsmnh.horizon.gacha.util.Text;
+import dev.dsmnh.horizon.gacha.util.Messages;
 
 /** 奖池投稿：玩家把物品放进抽卡池 / 大乐透池，按档位参与抽取。 */
 public final class PoolItemService {
@@ -44,15 +45,13 @@ public final class PoolItemService {
         return PoolItem.CHANNEL_LOTTERY.equals(channel);
     }
 
-    public static String channelLabel(String channel) {
-        return isLotteryChannel(channel) ? "大乐透池" : "抽卡池";
+    public String channelLabel(String channel) {
+        return plugin.getMessages().get(isLotteryChannel(channel) ? "pool.channel.lottery" : "pool.channel.gacha");
     }
 
+    /** 抽卡池与大乐透池都接受全部七个档位。 */
     public boolean canUseTier(String channel, Tier tier) {
-        if (tier == null) {
-            return false;
-        }
-        return !isLotteryChannel(channel) || tier.ordinal() <= Tier.B.ordinal();
+        return tier != null;
     }
 
     private boolean groupActive() {
@@ -217,9 +216,8 @@ public final class PoolItemService {
         int totalSlots = existingSlots + newSlots;
         if (totalSlots > maxSlots) {
             int remaining = Math.max(0, maxSlots - existingSlots);
-            return "本次放入 " + newSlots + " 格后，" + label + " 将达到 " + totalSlots
-                    + " 格，超过每人上限 " + maxSlots + " 格（当前已用 " + existingSlots
-                    + " 格，还可放 " + remaining + " 格）。";
+            return plugin.getMessages().get("pool.quota.slots_exceeded", "label", label, "newSlots", newSlots,
+                    "totalSlots", totalSlots, "maxSlots", maxSlots, "existingSlots", existingSlots, "remaining", remaining);
         }
         Set<String> types = new HashSet<String>();
         if (existingTypes != null) {
@@ -227,9 +225,8 @@ public final class PoolItemService {
         }
         types.addAll(typeKeys(clean));
         if (types.size() > maxTypes) {
-            return "本次放入后，" + label + " 将有 " + types.size() + " 种物品，超过每人上限 "
-                    + maxTypes + " 种（当前已用 " + (existingTypes == null ? 0 : existingTypes.size())
-                    + " 种）。";
+            return plugin.getMessages().get("pool.quota.types_exceeded", "label", label, "types", types.size(),
+                    "maxTypes", maxTypes, "existingTypes", existingTypes == null ? 0 : existingTypes.size());
         }
         return null;
     }
@@ -259,20 +256,21 @@ public final class PoolItemService {
                 types.addAll(env.sourceTypeKeys);
             }
         }
-        return checkQuota(player, slots, types, content, "红包");
+        return checkQuota(player, slots, types, content, plugin.getMessages().get("pool.channel.red"));
     }
 
     /** 把编辑页中的每个非空格子生成一个独立奖池物品，共用一个档位。 */
     public List<PoolItem> submit(Player donor, String channel, Tier tier, List<ItemStack> content) {
+        Messages msg = plugin.getMessages();
         if (!PoolItem.CHANNEL_GACHA.equals(channel) && !PoolItem.CHANNEL_LOTTERY.equals(channel)) {
-            throw new IllegalArgumentException("未知的奖池渠道");
+            throw new IllegalArgumentException(msg.get("pool.error.unknown_channel"));
         }
         if (!canUseTier(channel, tier)) {
-            throw new IllegalArgumentException("大乐透池只能选择 SSR / S / A / B 档");
+            throw new IllegalArgumentException(msg.get("pool.error.no_tier"));
         }
         List<ItemStack> clean = cleanContent(content);
         if (clean.isEmpty()) {
-            throw new IllegalArgumentException("还没有放入物品");
+            throw new IllegalArgumentException(msg.get("pool.error.empty"));
         }
         if (groupActive()) {
             List<PoolItem> created = plugin.getGroup().submitPoolItem(donor, channel, tier, clean);
@@ -307,20 +305,24 @@ public final class PoolItemService {
     }
 
     private void broadcastCreated(Player donor, String channel, Tier tier, List<PoolItem> created) {
+        Messages msg = plugin.getMessages();
         StringBuilder names = new StringBuilder();
         int shown = Math.min(4, created.size());
         for (int i = 0; i < shown; i++) {
             if (i > 0) {
-                names.append("、");
+                names.append(msg.get("common.list_sep"));
             }
             names.append(created.get(i).describe());
         }
         if (created.size() > shown) {
-            names.append(" 等 ").append(created.size()).append(" 格");
+            names.append(msg.get("common.more_items", "count", created.size() - shown));
         }
-        Bukkit.broadcastMessage(Text.c("&6[奖池投稿] &f" + donor.getName() + " &7向&e"
-                + channelLabel(channel) + "&7投放了 &e" + created.size() + "&7 格 " + tier.getDisplay()
-                + "&7 档物品：&f" + names + "&7。输入 &e/ck&7 查看奖池"));
+        boolean lottery = isLotteryChannel(channel);
+        String text = msg.get(lottery ? "pool.broadcast.lottery" : "pool.broadcast.gacha",
+                "player", donor.getName(), "channel", channelLabel(channel), "slots", created.size(),
+                "tier", tier.getDisplay(), "items", names.toString());
+        ChatButtons.broadcastWithButton(text, msg.get(lottery ? "button.join" : "button.draw"),
+                lottery ? "/参加" : "/抽卡");
     }
 
     public PoolItem find(long id) {
@@ -337,18 +339,18 @@ public final class PoolItemService {
         if (groupActive()) {
             return plugin.getGroup().withdrawPoolItem(player, id);
         }
+        Messages msg = plugin.getMessages();
         PoolItem item = find(id);
         if (item == null) {
-            return "找不到这条投稿，可能已被抽中或撤回";
+            return msg.get("pool.error.not_found");
         }
         if (!player.getUniqueId().toString().equals(item.donorId)) {
-            return "这不是你的投稿";
+            return msg.get("pool.error.not_yours");
         }
         all().remove(item);
         plugin.getStore().save();
         giveItem(player, item.item);
-        player.sendMessage(Text.c("&a[奖池投稿] 已撤回 " + item.tier.getDisplay() + " &f"
-                + item.describe() + "&a，物品已退回。"));
+        player.sendMessage(msg.get("pool.withdraw.success", "tier", item.tier.getDisplay(), "item", item.describe()));
         return null;
     }
 
@@ -365,13 +367,12 @@ public final class PoolItemService {
         Player donor = Bukkit.getPlayerExact(item.donorName);
         if (donor != null && donor.isOnline()) {
             giveItem(donor, item.item);
-            donor.sendMessage(Text.c("&e[奖池投稿] 你投稿的 " + item.tier.getDisplay() + " &f"
-                    + item.describe() + "&e 已被管理员下架，物品已退回。"));
+            donor.sendMessage(plugin.getMessages().get("pool.admin_removed", "tier", item.tier.getDisplay(), "item", item.describe()));
         } else {
             GameData.PendingItem pending = new GameData.PendingItem();
             pending.playerId = item.donorId;
             pending.playerName = item.donorName;
-            pending.note = "管理员下架退回";
+            pending.note = plugin.getMessages().get("pool.pending_note");
             pending.item = item.item.clone();
             plugin.getData().pendingItems.add(pending);
             plugin.getLogger().info("管理员下架投稿 #" + item.id + "，投稿者 " + item.donorName
@@ -403,7 +404,7 @@ public final class PoolItemService {
         plugin.getStore().save();
         for (GameData.PendingItem pending : matches) {
             giveItem(player, pending.item);
-            player.sendMessage(Text.c("&e[奖池投稿] 已退回你之前投稿的物品：" + ItemText.describe(pending.item)));
+            player.sendMessage(plugin.getMessages().get("pool.refund.delivered", "item", ItemText.describe(pending.item)));
         }
     }
 
@@ -427,18 +428,18 @@ public final class PoolItemService {
         }
         player.updateInventory();
         if (dropped > 0) {
-            player.sendMessage(Text.c("&e[奖池投稿] 背包满了，有 &f" + dropped + "&e 个物品掉在你旁边。"));
+            player.sendMessage(plugin.getMessages().get("pool.backpack_full", "count", dropped));
         }
     }
 
     public void broadcastWon(Player winner, PoolItem card) {
-        Bukkit.broadcastMessage(Text.c("&b[鲸鱼娘]&r &7杂鱼 &f" + winner.getName()
-                + " &7抽中 &e" + card.donorName + " &7投稿的 " + card.tier.getDisplay()
-                + " &f" + card.describe() + "&7！"));
+        Messages msg = plugin.getMessages();
+        msg.broadcast("pool.broadcast.won", "winner", winner.getName(), "donor", card.donorName,
+                "tier", card.tier.getDisplay(), "item", card.describe());
         Player donor = Bukkit.getPlayerExact(card.donorName);
         if (donor != null && donor.isOnline() && !donor.getName().equals(winner.getName())) {
-            donor.sendMessage(Text.c("&6[奖池投稿] &7你投稿的 " + card.tier.getDisplay() + " &f"
-                    + card.describe() + "&7 被 &f" + winner.getName() + " &7抽中了！"));
+            donor.sendMessage(msg.get("pool.broadcast.won_donor", "winner", winner.getName(),
+                    "tier", card.tier.getDisplay(), "item", card.describe()));
         }
     }
 

@@ -1,6 +1,8 @@
 package dev.dsmnh.horizon.gacha.command;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -16,10 +18,10 @@ import dev.dsmnh.horizon.gacha.data.PoolItem;
 import dev.dsmnh.horizon.gacha.model.BuffPool;
 import dev.dsmnh.horizon.gacha.model.DrawOutcome;
 import dev.dsmnh.horizon.gacha.service.PoolItemService;
-import dev.dsmnh.horizon.gacha.util.Text;
+import dev.dsmnh.horizon.gacha.util.Messages;
 import dev.dsmnh.horizon.gacha.util.TimeText;
 
-/** 管理命令 /ckadmin：定时抽卡、大乐透、奖池投稿审核与统计。 */
+/** 管理命令 /ckadmin：定时抽卡、大乐透、奖池投稿审核、群组状态与统计。 */
 public final class BuffCommand implements CommandExecutor {
 
     private final HorizonGachaPlugin plugin;
@@ -30,6 +32,7 @@ public final class BuffCommand implements CommandExecutor {
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        Messages msg = plugin.getMessages();
         if (args.length == 0) {
             sender.sendMessage(status());
             return true;
@@ -75,190 +78,187 @@ public final class BuffCommand implements CommandExecutor {
             } else if ("reload".equals(sub)) {
                 reload(sender);
             } else {
-                sender.sendMessage(Text.c("&c[ckadmin] 未知子命令。"));
+                sender.sendMessage(msg.get("admin.unknown"));
                 help(sender);
             }
         } catch (NumberFormatException nfe) {
-            sender.sendMessage(Text.c("&c[ckadmin] 参数不是有效数字，请检查用法。"));
+            sender.sendMessage(msg.get("admin.bad_number"));
         } catch (Throwable t) {
             plugin.getLogger().warning("执行 /ckadmin " + sub + " 失败: " + t);
-            sender.sendMessage(Text.c("&c[ckadmin] 执行失败，请查看控制台日志。"));
+            sender.sendMessage(msg.get("admin.failed"));
         }
         return true;
     }
 
     private void help(CommandSender sender) {
-        sender.sendMessage(Text.c("&6===== HorizonGacha /ckadmin 管理命令 ====="));
-        sender.sendMessage(Text.c("&7/ckadmin status &8- &7显示目标、开关、AFK、倒计时和最近开奖"));
-        sender.sendMessage(Text.c("&7/ckadmin on | off &8- &7开启 / 关闭定时开奖（不改变截止时间）"));
-        sender.sendMessage(Text.c("&7/ckadmin now &8- &7立刻对目标手动开一次奖"));
-        sender.sendMessage(Text.c("&7/ckadmin clear &8- &7清空目标当前所有药水效果"));
-        sender.sendMessage(Text.c("&7/ckadmin log &8- &7查看最近 20 次开奖记录"));
-        sender.sendMessage(Text.c("&7/ckadmin rank &8- &7在公屏播报欧皇榜"));
-        sender.sendMessage(Text.c("&7/ckadmin time &8- &7查看本轮剩余时间"));
-        sender.sendMessage(Text.c("&7/ckadmin extend [分钟] &8- &7延长活动，默认 "
-                + plugin.getSettings().defaultExtendMinutes + " 分钟"));
-        sender.sendMessage(Text.c("&7/ckadmin end &8- &7立刻结束本轮活动"));
-        sender.sendMessage(Text.c("&7/ckadmin target <玩家名|auto> &8- &7指定目标或自动随机在线玩家"));
-        sender.sendMessage(Text.c("&7/ckadmin afk [on|off] &8- &7查看或手动设置 AFK（挂机暂停开奖）"));
-        sender.sendMessage(Text.c("&7/ckadmin lottery [start|draw] &8- &7查看大乐透 / 立即开新一期 / 立即开奖"));
-        sender.sendMessage(Text.c("&7/ckadmin cards [页码] &8- &7分页查看两类奖池里的玩家投稿"));
-        sender.sendMessage(Text.c("&7/ckadmin card remove <编号> &8- &7下架某条投稿并把物品退回投稿者"));
-        sender.sendMessage(Text.c("&7/ckadmin stats &8- &7查看活动、奖池、红包与大乐透概览"));
-        sender.sendMessage(Text.c("&7/ckadmin group [status|reconnect] &8- &7查看群组数据库与节点状态 / 重连数据库"));
-        sender.sendMessage(Text.c("&7/ckadmin reload &8- &7重新读取 config.yml（不改动存档数据）"));
-        sender.sendMessage(Text.c("&7权限节点：horizongacha.admin（默认 OP）"));
+        Messages msg = plugin.getMessages();
+        sender.sendMessage(msg.get("admin.help.header"));
+        for (String line : msg.list("admin.help.lines")) {
+            sender.sendMessage(line);
+        }
     }
 
     private String targetText() {
         String t = plugin.getData().target;
-        return t == null || t.trim().isEmpty() ? "未设置" : t.trim();
+        return t == null || t.trim().isEmpty() ? plugin.getMessages().get("common.unset") : t.trim();
     }
 
     private String status() {
+        Messages msg = plugin.getMessages();
         GameData d = plugin.getData();
         GachaSettings s = plugin.getSettings();
-        return "§6[ckadmin] §7目标 §f" + targetText() + " §7| " + (d.enabled ? "§a开启" : "§c关闭")
-                + " §7| AFK：" + (d.afk ? "§e是（挂机不开奖）" : "§a否")
-                + " §7| 内置池 §e" + BuffPool.all().size() + "§7 条 | 玩家投稿 §e"
-                + plugin.getPoolItems().all().size() + "§7 格 | 每 §e" + s.intervalSeconds + "s§7 开 1 次"
-                + " §7| 时长 §e" + s.durationSeconds + "s§7 | " + plugin.getGacha().leftText()
-                + " §7| 已开 §e" + d.count + "§7 次 | 最近 "
-                + (d.last == null || d.last.isEmpty() ? "§7尚未开奖" : "§f" + d.last);
+        return msg.get("admin.status.line", "target", targetText(),
+                "state", d.enabled ? msg.get("common.on") : msg.get("common.off"),
+                "afk", d.afk ? msg.get("common.yes_afk") : msg.get("common.no"),
+                "builtin", BuffPool.all().size(), "cards", plugin.getPoolItems().all().size(),
+                "interval", s.intervalSeconds, "duration", s.durationSeconds, "left", plugin.getGacha().leftText(),
+                "count", d.count, "last", d.last == null || d.last.isEmpty() ? msg.get("admin.status.last_empty") : d.last);
     }
 
     private void turnOn(CommandSender sender) {
+        Messages msg = plugin.getMessages();
         if (plugin.getGacha().leftMillis() <= 0L) {
-            sender.sendMessage(Text.c("&c[ckadmin] 活动已结束，用 /ckadmin extend "
-                    + plugin.getSettings().defaultExtendMinutes + " 续场"));
+            sender.sendMessage(msg.get("admin.on.ended", "minutes", plugin.getSettings().defaultExtendMinutes));
             return;
         }
         plugin.getGacha().setEnabled(true);
-        sender.sendMessage(Text.c("&a[ckadmin] 已开启§r ") + status());
+        sender.sendMessage(msg.get("admin.on.done") + " " + status());
     }
 
     private void turnOff(CommandSender sender) {
         plugin.getGacha().setEnabled(false);
-        sender.sendMessage(Text.c("&c[ckadmin] 已关闭§r（已中的 buff 最多再持续 "
-                + plugin.getSettings().durationSeconds + " 秒）"));
+        plugin.getMessages().send(sender, "admin.off.done", "duration", plugin.getSettings().durationSeconds);
     }
 
     private void now(CommandSender sender) {
-        DrawOutcome outcome = plugin.getGacha().manualApply("手动");
+        Messages msg = plugin.getMessages();
+        DrawOutcome outcome = plugin.getGacha().manualApply("gacha.reason.manual");
         if (outcome == null) {
-            sender.sendMessage(Text.c("&c[ckadmin] 无法开奖：" + failureReason()));
+            sender.sendMessage(msg.get("admin.now.fail", "reason", failureReason()));
             return;
         }
-        sender.sendMessage(Text.c("&a[ckadmin] 抽到 [" + outcome.tier().getLabel() + "] "
-                + outcome.name() + "，已生效§r"));
+        sender.sendMessage(msg.get("admin.now.success", "tier", outcome.tier().getLabel(), "name", outcome.name()));
     }
 
     private String failureReason() {
+        Messages msg = plugin.getMessages();
         GameData d = plugin.getData();
         if (plugin.getGacha().leftMillis() <= 0L) {
-            return "活动已结束（/ckadmin extend 续场）";
+            return msg.get("admin.fail.ended");
         }
         if (d.afk) {
-            return "目标处于 AFK 状态，已暂停开奖";
+            return msg.get("admin.fail.afk");
         }
         if (plugin.getGacha().findTargetPlayer() == null) {
-            return d.target == null || d.target.trim().isEmpty() ? "尚未设置目标（/ckadmin target <玩家名|auto>）"
-                    : "目标 " + d.target + " 不在线";
+            return d.target == null || d.target.trim().isEmpty() ? msg.get("admin.fail.target_unset")
+                    : msg.get("admin.fail.target_offline", "target", d.target);
         }
-        return "目标不在线 / AFK / 活动已结束";
+        return msg.get("admin.fail.other");
     }
 
     private void clear(CommandSender sender) {
+        Messages msg = plugin.getMessages();
         Player target = plugin.getGacha().findTargetPlayer();
         if (target == null) {
-            sender.sendMessage(Text.c("&c[ckadmin] 目标 " + targetText() + " 不在线"));
+            sender.sendMessage(msg.get("admin.clear.offline", "target", targetText()));
             return;
         }
         plugin.getGacha().dispatch("effect " + target.getName() + " clear");
-        sender.sendMessage(Text.c("&e[ckadmin] 已清空（若开关仍开着，最多 "
-                + plugin.getSettings().intervalSeconds + "s 后再开奖）"));
+        sender.sendMessage(msg.get("admin.clear.done", "interval", plugin.getSettings().intervalSeconds));
     }
 
     private void log(CommandSender sender) {
+        Messages msg = plugin.getMessages();
         List<String> history = plugin.getData().history;
-        sender.sendMessage(Text.c("&6[ckadmin] 最近 " + history.size() + " 次开奖：§r"));
+        sender.sendMessage(msg.get("admin.log.header", "count", history.size()));
         for (String line : history) {
-            sender.sendMessage("  " + line);
+            sender.sendMessage(msg.get("admin.log.line", "line", line));
         }
     }
 
     private void rank(CommandSender sender) {
         plugin.getBoard().broadcast();
-        sender.sendMessage(Text.c("&a[ckadmin] 欧皇榜已发到公屏§r（共 " + plugin.getBoard().all().size() + " 人上榜）"));
+        plugin.getMessages().send(sender, "admin.rank.done", "count", plugin.getBoard().all().size());
     }
 
     private void time(CommandSender sender) {
+        Messages msg = plugin.getMessages();
         long left = plugin.getGacha().leftMillis();
-        sender.sendMessage(Text.c("&6[ckadmin] 本轮" + (left <= 0L ? "已结束，剩余 00:00"
-                : "剩余时间，" + plugin.getGacha().leftText()) + "§r"));
+        if (left <= 0L) {
+            sender.sendMessage(msg.get("admin.time.ended"));
+        } else {
+            sender.sendMessage(msg.get("admin.time.left", "left", plugin.getGacha().leftText()));
+        }
     }
 
     private void extend(CommandSender sender, String[] args) {
+        Messages msg = plugin.getMessages();
         int minutes = plugin.getSettings().defaultExtendMinutes;
         if (args.length >= 2) {
             minutes = Integer.parseInt(args[1]);
         }
         if (minutes <= 0) {
-            sender.sendMessage(Text.c("&c[ckadmin] 分钟数必须是正整数。用法：/ckadmin extend [分钟]"));
+            sender.sendMessage(msg.get("admin.extend.invalid"));
             return;
         }
         plugin.getGacha().extend(minutes);
-        sender.sendMessage(Text.c("&a[ckadmin] 活动延长 " + minutes + " 分钟，结束时间 "
-                + TimeText.clock(plugin.getData().deadline) + "，" + plugin.getGacha().leftText() + "§r"));
+        sender.sendMessage(msg.get("admin.extend.done", "minutes", minutes,
+                "end", TimeText.clock(plugin.getData().deadline), "left", plugin.getGacha().leftText()));
     }
 
     private void end(CommandSender sender) {
         plugin.getGacha().endRound();
-        sender.sendMessage(Text.c("&a[ckadmin] 已结束本轮活动 ") + status());
+        sender.sendMessage(plugin.getMessages().get("admin.end.done") + " " + status());
     }
 
     private void target(CommandSender sender, String[] args) {
+        Messages msg = plugin.getMessages();
         if (args.length < 2) {
-            sender.sendMessage(Text.c("&c[ckadmin] 用法：/ckadmin target <玩家名|auto>"));
+            sender.sendMessage(msg.get("admin.target.usage"));
             return;
         }
         String name = args[1].trim();
         if (name.isEmpty() || name.length() > 16) {
-            sender.sendMessage(Text.c("&c[ckadmin] 玩家名不合法。用法：/ckadmin target <玩家名|auto>"));
+            sender.sendMessage(msg.get("admin.target.invalid"));
             return;
         }
         plugin.getGacha().setTarget(name);
         if ("auto".equalsIgnoreCase(name)) {
-            sender.sendMessage(Text.c("&a[ckadmin] 目标已切换为自动：每次开奖随机选择一名在线玩家。"));
+            sender.sendMessage(msg.get("admin.target.auto"));
             return;
         }
         boolean online = plugin.getGacha().findTargetPlayer() != null;
-        sender.sendMessage(Text.c("&a[ckadmin] 目标已切换为 " + name + (online ? "" : "  当前不在线")));
+        sender.sendMessage(msg.get("admin.target.set", "target", name, "status",
+                online ? msg.get("admin.target.online_suffix") : msg.get("admin.target.offline_suffix")));
     }
 
     private void afk(CommandSender sender, String[] args) {
+        Messages msg = plugin.getMessages();
         GameData d = plugin.getData();
         if (args.length == 1) {
-            sender.sendMessage(Text.c("&6[ckadmin] " + targetText() + " 当前 AFK："
-                    + (d.afk ? "是（不开奖）" : "否（正常开奖）")
-                    + " · 可用 /ckadmin afk on|off 手动覆盖"));
+            sender.sendMessage(msg.get("admin.afk.status", "target", targetText(),
+                    "state", d.afk ? msg.get("admin.afk.state.on") : msg.get("admin.afk.state.off")));
             return;
         }
         String arg = args[1].toLowerCase(Locale.ROOT);
         if ("on".equals(arg)) {
             plugin.getGacha().setAfk(true);
-            sender.sendMessage(Text.c("&e[ckadmin] 已手动标记 " + targetText() + " 为 AFK，暂停开奖§r"));
+            sender.sendMessage(msg.get("admin.afk.set_on", "target", targetText()));
         } else if ("off".equals(arg)) {
             plugin.getGacha().setAfk(false);
             DrawOutcome outcome = plugin.getGacha().onAfkCleared();
-            sender.sendMessage(Text.c("&a[ckadmin] 已解除 AFK 标记§r"
-                    + (outcome != null ? "，立刻抽到 " + outcome.name() : "，下一个周期开始开奖")));
+            if (outcome != null) {
+                sender.sendMessage(msg.get("admin.afk.set_off_draw", "name", outcome.name()));
+            } else {
+                sender.sendMessage(msg.get("admin.afk.set_off"));
+            }
         } else {
-            sender.sendMessage(Text.c("&c[ckadmin] 用法：/ckadmin afk [on|off]"));
+            sender.sendMessage(msg.get("admin.afk.usage"));
         }
     }
 
     private void lottery(CommandSender sender, String[] args) {
+        Messages msg = plugin.getMessages();
         long now = System.currentTimeMillis();
         if (args.length == 1) {
             sender.sendMessage(plugin.getLottery().statusLine(now));
@@ -267,23 +267,24 @@ public final class BuffCommand implements CommandExecutor {
         String arg = args[1].toLowerCase(Locale.ROOT);
         if ("start".equals(arg)) {
             plugin.getLottery().initRound(now, true);
-            sender.sendMessage(Text.c("&a[ckadmin] 已开启第 " + plugin.getLottery().currentRoundNo()
-                    + " 期大乐透，" + plugin.getSettings().lotteryPeriodHours + " 小时后开奖§r"));
+            sender.sendMessage(msg.get("admin.lottery.start", "round", plugin.getLottery().currentRoundNo(),
+                    "hours", plugin.getSettings().lotteryPeriodHours));
         } else if ("draw".equals(arg)) {
-            plugin.getLottery().draw(now);
-            sender.sendMessage(Text.c("&a[ckadmin] 已强制开奖，下一期已排期§r"));
+            boolean ok = plugin.getLottery().draw(now);
+            sender.sendMessage(ok ? msg.get("admin.lottery.draw_done") : msg.get("admin.lottery.draw_skipped"));
         } else {
-            sender.sendMessage(Text.c("&c[ckadmin] 用法：/ckadmin lottery [start|draw]"));
+            sender.sendMessage(msg.get("admin.lottery.usage"));
         }
     }
 
     private void cards(CommandSender sender, String[] args) {
+        Messages msg = plugin.getMessages();
         int page = 1;
         if (args.length >= 2) {
             page = Integer.parseInt(args[1]);
         }
         List<PoolItem> all = new ArrayList<PoolItem>(plugin.getPoolItems().all());
-        java.util.Collections.sort(all, new java.util.Comparator<PoolItem>() {
+        Collections.sort(all, new Comparator<PoolItem>() {
             @Override
             public int compare(PoolItem a, PoolItem b) {
                 return Long.compare(a.id, b.id);
@@ -297,75 +298,79 @@ public final class BuffCommand implements CommandExecutor {
         if (page > pages) {
             page = pages;
         }
-        sender.sendMessage(Text.c("&6[ckadmin] 奖池投稿列表（第 " + page + "/" + pages + " 页，共 "
-                + all.size() + " 格）"));
+        sender.sendMessage(msg.get("admin.cards.header", "page", page, "pages", pages, "total", all.size()));
         int start = (page - 1) * size;
         for (int i = start; i < all.size() && i < start + size; i++) {
             PoolItem item = all.get(i);
-            sender.sendMessage(Text.c("&7#" + item.id + " §e" + PoolItemService.channelLabel(item.channel)
-                    + "§7 " + item.tier.getDisplay() + " §f" + item.describe() + " §7投稿者 §f" + item.donorName
-                    + " §7命中率 §e" + PoolItemService.formatPercent(plugin.getPoolItems().probability(item))));
+            sender.sendMessage(msg.get("admin.cards.line", "id", item.id, "channel", plugin.getPoolItems().channelLabel(item.channel),
+                    "tier", item.tier.getDisplay(), "item", item.describe(), "donor", item.donorName,
+                    "chance", PoolItemService.formatPercent(plugin.getPoolItems().probability(item))));
         }
         if (all.isEmpty()) {
-            sender.sendMessage(Text.c("&7当前没有玩家投稿。"));
+            sender.sendMessage(msg.get("admin.cards.empty"));
         }
         if (pages > 1) {
-            sender.sendMessage(Text.c("&7翻页：/ckadmin cards <页码>"));
+            sender.sendMessage(msg.get("admin.cards.hint"));
         }
     }
 
     private void card(CommandSender sender, String[] args) {
+        Messages msg = plugin.getMessages();
         if (args.length < 3 || !"remove".equalsIgnoreCase(args[1])) {
-            sender.sendMessage(Text.c("&c[ckadmin] 用法：/ckadmin card remove <编号>"));
+            sender.sendMessage(msg.get("admin.card.usage"));
             return;
         }
         long id = Long.parseLong(args[2]);
         PoolItem removed = plugin.getPoolItems().adminRemove(id);
         if (removed == null) {
-            sender.sendMessage(Text.c("&c[ckadmin] 找不到编号为 " + id + " 的投稿。"));
+            sender.sendMessage(msg.get("admin.card.not_found", "id", id));
             return;
         }
-        sender.sendMessage(Text.c("&a[ckadmin] 已下架投稿 #" + id + "：" + removed.describe()
-                + "（投稿者 " + removed.donorName + "），物品已退回或记录待退。"));
+        sender.sendMessage(msg.get("admin.card.removed", "id", id, "item", removed.describe(), "donor", removed.donorName));
     }
 
     private void stats(CommandSender sender) {
+        Messages msg = plugin.getMessages();
         GameData d = plugin.getData();
         int gacha = plugin.getPoolItems().countChannel(PoolItem.CHANNEL_GACHA);
         int lottery = plugin.getPoolItems().countChannel(PoolItem.CHANNEL_LOTTERY);
         int activeEnvelopes = plugin.getRedEnvelopes().activeCount();
-        sender.sendMessage(Text.c("&6===== HorizonGacha 概览 ====="));
-        sender.sendMessage(Text.c("&7目标：&f" + targetText() + " &7| 活动：" + (d.enabled ? "&a开启" : "&c关闭")
-                + " &7| 已开奖 &e" + d.count + "&7 次"));
-        sender.sendMessage(Text.c("&7抽卡池玩家投稿：&e" + gacha + "&7 格 | 大乐透池玩家投稿：&e" + lottery + "&7 格"));
-        sender.sendMessage(Text.c("&7红包：可抢 &e" + activeEnvelopes + "&7 个 | 总记录 &e" + d.envelopes.size() + "&7 条"));
-        sender.sendMessage(Text.c("&7大乐透：第 &e" + plugin.getLottery().currentRoundNo() + "&7 期 | 报名 &e" + plugin.getLottery().enteredCount() + "&7 人"));
-        sender.sendMessage(Text.c("&7待退投稿物品：&e" + (plugin.getGroup().isActive() ? plugin.getGroup().pendingAwardCount() : d.pendingItems.size()) + "&7 条"));
+        sender.sendMessage(msg.get("admin.stats.header"));
+        sender.sendMessage(msg.get("admin.stats.line.target", "target", targetText(),
+                "state", d.enabled ? msg.get("common.on") : msg.get("common.off"), "count", d.count));
+        sender.sendMessage(msg.get("admin.stats.line.pools", "gacha", gacha, "lottery", lottery));
+        sender.sendMessage(msg.get("admin.stats.line.red", "active", activeEnvelopes, "total", d.envelopes.size()));
+        sender.sendMessage(msg.get("admin.stats.line.lottery", "round", plugin.getLottery().currentRoundNo(),
+                "joined", plugin.getLottery().enteredCount()));
+        sender.sendMessage(msg.get("admin.stats.line.pending", "count",
+                plugin.getGroup().isActive() ? plugin.getGroup().pendingAwardCount() : d.pendingItems.size() + d.lotteryAwards.size()));
         if (plugin.getSettings().groupEnabled) {
-            sender.sendMessage(Text.c("&7群组模式：" + (plugin.getGroup().isActive() ? "&a已连接" : "&c未连接")
-                    + " &7| group-id &f" + plugin.getSettings().groupId + " &7| server-id &f" + plugin.getSettings().serverId));
+            sender.sendMessage(msg.get("admin.stats.line.group",
+                    "state", plugin.getGroup().isActive() ? msg.get("common.connected") : msg.get("common.disconnected"),
+                    "group", plugin.getSettings().groupId, "server", plugin.getSettings().serverId));
         }
     }
 
     private void group(CommandSender sender, String[] args) {
+        Messages msg = plugin.getMessages();
         if (args.length >= 2 && "reconnect".equalsIgnoreCase(args[1])) {
             if (!plugin.getSettings().groupEnabled) {
-                sender.sendMessage(Text.c("&c[ckadmin] 群组模式未开启，请先在 config.yml 的 group.enabled 设为 true 并重启。"));
+                sender.sendMessage(msg.get("admin.group.disabled"));
                 return;
             }
             plugin.getGroup().reconnect();
-            sender.sendMessage(Text.c("&a[ckadmin] 已尝试重新连接群组数据库。"));
+            sender.sendMessage(msg.get("admin.group.reconnect_sent"));
         }
         for (String line : plugin.getGroup().statusLines()) {
-            sender.sendMessage(Text.c("&6[ckadmin] &7" + line));
+            sender.sendMessage(msg.get("admin.group.line", "line", line));
         }
         if (!plugin.getSettings().groupEnabled) {
-            sender.sendMessage(Text.c("&7当前为单服模式；群组设置修改后需要重启服务端生效。"));
+            sender.sendMessage(msg.get("admin.group.single_note"));
         }
     }
 
     private void reload(CommandSender sender) {
         plugin.reloadGachaSettings();
-        sender.sendMessage(Text.c("&a[ckadmin] 配置已重新读取（存档数据没有重载）。"));
+        plugin.getMessages().send(sender, "admin.reload.done");
     }
 }
