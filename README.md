@@ -1,6 +1,6 @@
 # HorizonGacha
 
-适用于 GTNH 1.7.10（Bukkit / Crucible）的抽卡、超级大乐透、物品红包与奖池投稿插件，支持通过 MySQL 联动多个后端服务器的群组模式。当前版本 2.3.1。
+适用于 GTNH 1.7.10（Bukkit / Crucible）的抽卡、超级大乐透、物品红包与奖池投稿插件，支持通过 MySQL 联动多个后端服务器的群组模式。当前版本 2.3.2。
 
 ## 功能概览
 
@@ -30,6 +30,7 @@
 - 关闭或取消编辑页、退出游戏、关服时，未确认的物品自动退回。
 - 塞红包成功时全服广播带可点击的 `[抢红包]` 按钮，点击直接执行 `/抢红包`。
 - 菜单图标全部为只读展示：所有 GUI 点击与拖拽均被取消，并禁止创造模式中键取物事件；取消后刷新客户端，防止图标被复制或残留幽灵物品。塞红包、奖池投稿、天选之人设置的编辑区仍允许操作玩家自己放入的真实物品。
+- 编辑界面额外禁止双击收集（`COLLECT_TO_CURSOR`）与克隆/未知动作，避免整理模组或双击把全容器内同材质的只读图标（如抽卡用的下界之星、天选之人图标）吸到光标；玩家背包 Shift 点击改为插件手动合并到内容区，不经过原版跨容器自动移动。
 - `/ck` 主菜单提供「指令帮助」按钮（2.2.1 新增）：点击后在聊天栏列出聊天关键词与斜杠快捷指令，包括直接发送 `抽卡`、`参加`、`抢红包`、`排行榜`，以及 `/抽卡`、`/参加`、`/抢红包`、`/ck`、`/ckadmin` 等用法与可点击播报按钮提示。
 
 ### 奖池投稿
@@ -91,7 +92,7 @@
 
 ## 安装
 
-1. 将构建得到的 `HorizonGacha-2.3.1.jar` 放入服务端 `plugins/` 目录。
+1. 将构建得到的 `HorizonGacha-2.3.2.jar` 放入服务端 `plugins/` 目录。
 2. 启动服务端；首次启动会从插件 jar 写出默认 `plugins/HorizonGacha/config.yml`、`data.yml`，以及 `messages/whale.yml` 与 `messages/neutral.yml` 两份文案文件。
 3. 给管理员授予 `horizongacha.admin`（默认 OP 拥有），普通玩家默认拥有 `horizongacha.use`。
 4. 默认配置不会自动开启定时抽卡：用 `/ckadmin target <玩家名|auto>` 设置目标，再用 `/ckadmin extend 15` 开场；`/ckadmin status` 复核。
@@ -160,7 +161,7 @@ group:
 mvn -B -DskipTests package
 ```
 
-产物位于 `target/HorizonGacha-2.3.1.jar`。构建使用 `libs/bukkit-api-1.7.10.jar` 作为编译期 API，并使用 Maven Shade 将 MySQL Connector/J 打包进插件 jar。
+产物位于 `target/HorizonGacha-2.3.2.jar`。构建使用 `libs/bukkit-api-1.7.10.jar` 作为编译期 API，并使用 Maven Shade 将 MySQL Connector/J 打包进插件 jar。
 
 ## 概率说明
 

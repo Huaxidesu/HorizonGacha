@@ -84,6 +84,9 @@ public final class SpecialPrizeMenu extends BaseMenu {
 
     @Override
     public void handleClick(InventoryClickEvent event) {
+        if (denyDangerousEditAction(event)) {
+            return;
+        }
         int raw = event.getRawSlot();
         if (raw < 0) {
             event.setCancelled(true);
@@ -98,7 +101,11 @@ public final class SpecialPrizeMenu extends BaseMenu {
         }
         boolean top = raw < SIZE;
         if (!top) {
-            scheduleRefresh();
+            if (handleBottomShiftIntoContent(event, CONTENT_SLOTS)) {
+                renderControls();
+            } else {
+                scheduleRefresh();
+            }
             return;
         }
         if (raw < CONTENT_SLOTS) {
