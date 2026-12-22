@@ -522,7 +522,7 @@ public final class GroupService {
         }
         final long now = System.currentTimeMillis();
         try {
-            return db.transaction(new GroupDatabase.SqlFunction<List<SpecialItem>>() {
+            List<SpecialItem> created = db.transaction(new GroupDatabase.SqlFunction<List<SpecialItem>>() {
                 @Override
                 public List<SpecialItem> apply(Connection c) throws Exception {
                     List<SpecialItem> created = new ArrayList<SpecialItem>();
@@ -554,6 +554,11 @@ public final class GroupService {
                     return created;
                 }
             });
+            Messages msg = plugin.getMessages();
+            emitBroadcast(msg.get("special.broadcast.added", "player", donor.getName(),
+                    "slots", created.size(), "items", specialSummary(created, msg),
+                    "threshold", getSpecialThreshold(), "total", listSpecialItems().size()));
+            return created;
         } catch (Throwable t) {
             logError("保存天选之人奖项物品失败", t);
             throw new IllegalStateException(plugin.getMessages().get("special.msg.db_failed"));

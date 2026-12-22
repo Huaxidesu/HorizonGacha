@@ -1,6 +1,6 @@
 # HorizonGacha
 
-适用于 GTNH 1.7.10（Bukkit / Crucible）的抽卡、超级大乐透、物品红包与奖池投稿插件，支持通过 MySQL 联动多个后端服务器的群组模式。当前版本 2.3.2。
+适用于 GTNH 1.7.10（Bukkit / Crucible）的抽卡、超级大乐透、物品红包与奖池投稿插件，支持通过 MySQL 联动多个后端服务器的群组模式。当前版本 2.3.3。
 
 ## 功能概览
 
@@ -15,6 +15,8 @@
 ### 超级大乐透
 - 每 6 小时一期，报名期发送 `参加`、输入 `/参加` 或在菜单报名。
 - 保底 10 个名额，每名报名者增加 2 个名额；报名人数达到最低参加人数（默认 30 人，可由管理员调整）时额外抽取「天选之人」，清空其全部神秘时代扭曲，并发放管理员存入的天选之人奖项。
+- 管理员在普通奖池投稿编辑页（`/ck` →「奖池投稿」→ 抽卡池或大乐透池）也可见「天选之人设置」按钮（槽位 43，仅管理员显示且需 `horizongacha.admin` 或 OP）：点击会把编辑区物品退回并进入天选之人设置界面。
+- 管理员确认存入天选之人奖项物品时，会在聊天栏全服公告存入的管理员、格数、物品、当前奖项总格数与触发人数；群组模式下通过跨服事件同步到同组所有后端公告。
 - 管理员在 `/ck` →「超级大乐透」中可见「天选之人设置」按钮：可把最多 27 格物品存入天选之人奖项，中奖时全部发给天选之人；可查看并取回已存入物品；可用 `-5`、`-1`、`+1`、`+5` 按钮调整最低参加人数（范围 1–10000，立即保存；单服保存到 `data.yml`，群组模式保存到 MySQL 并对全组生效）。
 - 奖池为高档内置 buff（35 条）与全部大乐透池玩家投稿，公屏公布前 3 名，明细私聊中奖者。
 - 大乐透奖池不按档位加权：每个投稿格子与每条内置 buff 等概率；抽中的投稿物品从奖池移除，不再参与后续名额。
@@ -92,7 +94,7 @@
 
 ## 安装
 
-1. 将构建得到的 `HorizonGacha-2.3.2.jar` 放入服务端 `plugins/` 目录。
+1. 将构建得到的 `HorizonGacha-2.3.3.jar` 放入服务端 `plugins/` 目录。
 2. 启动服务端；首次启动会从插件 jar 写出默认 `plugins/HorizonGacha/config.yml`、`data.yml`，以及 `messages/whale.yml` 与 `messages/neutral.yml` 两份文案文件。
 3. 给管理员授予 `horizongacha.admin`（默认 OP 拥有），普通玩家默认拥有 `horizongacha.use`。
 4. 默认配置不会自动开启定时抽卡：用 `/ckadmin target <玩家名|auto>` 设置目标，再用 `/ckadmin extend 15` 开场；`/ckadmin status` 复核。
@@ -161,7 +163,7 @@ group:
 mvn -B -DskipTests package
 ```
 
-产物位于 `target/HorizonGacha-2.3.2.jar`。构建使用 `libs/bukkit-api-1.7.10.jar` 作为编译期 API，并使用 Maven Shade 将 MySQL Connector/J 打包进插件 jar。
+产物位于 `target/HorizonGacha-2.3.3.jar`。构建使用 `libs/bukkit-api-1.7.10.jar` 作为编译期 API，并使用 Maven Shade 将 MySQL Connector/J 打包进插件 jar。
 
 ## 概率说明
 

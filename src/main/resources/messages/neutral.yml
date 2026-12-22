@@ -575,6 +575,11 @@ poollist.title.lottery: "&6大乐透池 · 奖池物品"
 poolsubmit.back.lore:
   - "&7物品会自动退回。"
 poolsubmit.back.name: "&7返回奖池投稿中心"
+poolsubmit.admin.button.lore:
+  - "&7仅管理员可见。"
+  - "&7点击进入「天选之人设置」界面，"
+  - "&7可存入/取回天选之人奖项物品并调整最低参加人数。"
+  - "&e进入前会把编辑区物品退回背包或掉在脚边。"
 poolsubmit.cancel.lore:
   - "&7关闭界面也会自动退回。"
 poolsubmit.cancel.name: "&c取消并退回物品"
@@ -759,6 +764,7 @@ status.watch.lore:
 status.watch.name: "&6定时抽卡"
 
 # ---------------- 天选之人奖项设置（管理员） ----------------
+special.broadcast.added: "&d[天选之人奖项] &f{player}&7 已存入 &e{slots}&7 格奖项物品：&f{items}&7。当前奖项共 &e{total}&7 格；报名人数达到 &e{threshold}&7 人时，将随机抽取一名参与者清空扭曲并获得全部奖项。"
 special.title: "天选之人奖项设置"
 special.btn.minus5.name: "&c-5 人"
 special.btn.minus1.name: "&c-1 人"

@@ -306,7 +306,15 @@ public final class LotteryService {
             created.add(item);
         }
         plugin.getStore().save();
+        announceSpecialAdded(donor, created, plugin.getData().specialItems.size());
         return created;
+    }
+
+    private void announceSpecialAdded(Player donor, List<SpecialItem> added, int total) {
+        Messages msg = plugin.getMessages();
+        Bukkit.broadcastMessage(msg.get("special.broadcast.added", "player", donor.getName(),
+                "slots", added.size(), "items", specialSummary(added), "threshold", getSpecialThreshold(),
+                "total", total));
     }
 
     public List<ItemStack> withdrawSpecialItems() {

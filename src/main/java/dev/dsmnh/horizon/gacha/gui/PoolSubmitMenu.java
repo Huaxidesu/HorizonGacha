@@ -151,6 +151,10 @@ public final class PoolSubmitMenu extends BaseMenu {
         put(40, Icons.make(Material.REDSTONE_BLOCK, 0, msg.get("poolsubmit.cancel.name"), msg.list("poolsubmit.cancel.lore")));
         put(42, Icons.make(Material.ARROW, 0, msg.get("poolsubmit.back.name"), msg.list("poolsubmit.back.lore")));
         put(49, Icons.close(msg));
+        if (plugin.getPoolItems().isAdmin(viewer)) {
+            put(43, Icons.make(Material.COMMAND_MINECART, 0, msg.get("lottery.admin.button.name"),
+                    msg.list("poolsubmit.admin.button.lore")));
+        }
     }
 
     @Override
@@ -194,6 +198,9 @@ public final class PoolSubmitMenu extends BaseMenu {
         } else if (raw == 42) {
             cancelAndRefund(true);
             new PoolHubMenu(plugin, viewer).open();
+        } else if (raw == 43 && plugin.getPoolItems().isAdmin(viewer)) {
+            cancelAndRefund(true);
+            new SpecialPrizeMenu(plugin, viewer).open();
         } else if (raw == 49) {
             viewer.closeInventory();
         }
