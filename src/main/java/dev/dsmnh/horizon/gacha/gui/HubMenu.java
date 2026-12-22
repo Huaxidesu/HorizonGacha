@@ -73,6 +73,7 @@ public final class HubMenu extends BaseMenu {
                 "afk", d.afk ? msg.get("common.yes_afk") : msg.get("common.no"),
                 "count", d.count)));
         put(45, Icons.make(Material.PAPER, 0, msg.get("hub.help.name"), msg.list("hub.help.lore")));
+        put(47, Icons.make(Material.BOOK, 0, msg.get("hub.cmdhelp.name"), msg.list("hub.cmdhelp.lore")));
         put(49, Icons.make(Material.REDSTONE_BLOCK, 0, msg.get("common.close.name")));
     }
 
@@ -106,6 +107,13 @@ public final class HubMenu extends BaseMenu {
             for (String line : msg.list("hub.help.lines",
                     "daily", plugin.getSettings().dailyLimit,
                     "cooldown", plugin.getSettings().selfCooldownSeconds)) {
+                viewer.sendMessage(line);
+            }
+        } else if (raw == 47) {
+            viewer.closeInventory();
+            Messages msg = plugin.getMessages();
+            viewer.sendMessage(msg.get("hub.cmdhelp.header"));
+            for (String line : msg.list("hub.cmdhelp.lines")) {
                 viewer.sendMessage(line);
             }
         } else if (raw == 49) {

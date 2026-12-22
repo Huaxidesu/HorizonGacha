@@ -1,6 +1,6 @@
 # HorizonGacha
 
-适用于 GTNH 1.7.10（Bukkit / Crucible）的抽卡、超级大乐透、物品红包与奖池投稿插件，支持通过 MySQL 联动多个后端服务器的群组模式。当前版本 2.2.0。
+适用于 GTNH 1.7.10（Bukkit / Crucible）的抽卡、超级大乐透、物品红包与奖池投稿插件，支持通过 MySQL 联动多个后端服务器的群组模式。当前版本 2.2.1。
 
 ## 功能概览
 
@@ -28,6 +28,7 @@
 - 我的红包：查看塞出与抢到的记录；塞红包者可撤回未领份数，过期未领份数自动退回。
 - 关闭或取消编辑页、退出游戏、关服时，未确认的物品自动退回。
 - 塞红包成功时全服广播带可点击的 `[抢红包]` 按钮，点击直接执行 `/抢红包`。
+- `/ck` 主菜单提供「指令帮助」按钮（2.2.1 新增）：点击后在聊天栏列出聊天关键词与斜杠快捷指令，包括直接发送 `抽卡`、`参加`、`抢红包`、`排行榜`，以及 `/抽卡`、`/参加`、`/抢红包`、`/ck`、`/ckadmin` 等用法与可点击播报按钮提示。
 
 ### 奖池投稿
 - 玩家可把背包里的物品放进独立的「抽卡池」或「大乐透池」，让物品成为奖池的一部分。
@@ -55,7 +56,7 @@
 ### 显示与兼容
 - 支持带 NBT 的 GTNH 物品；名称优先取 Forge 本地化显示名，其次取自定义名称，最后退回物品类型名。
 - 物品序列化使用 NBT 压缩编码，保留显示名、Lore、附魔、模组 NBT 等数据。
-- 界面与提示文案全部可配置：默认使用鲸鱼娘风格（`messages/whale.yml`），另提供一份中性说明文案（`messages/neutral.yml`）但不默认启用；GTNH 扩展药水 ID 通过服务端 `effect` 命令应用。
+- 界面与提示文案全部可配置：默认使用 `messages/whale.yml`，其中所有 GUI 界面的标题、按钮、Lore 与操作提示使用中性文字方便操作，聊天与全服播报保留鲸鱼娘风格；另提供一份全中性说明文案（`messages/neutral.yml`）但不默认启用；GTNH 扩展药水 ID 通过服务端 `effect` 命令应用。
 
 ## 命令与权限
 
@@ -88,7 +89,7 @@
 
 ## 安装
 
-1. 将构建得到的 `HorizonGacha-2.2.0.jar` 放入服务端 `plugins/` 目录。
+1. 将构建得到的 `HorizonGacha-2.2.1.jar` 放入服务端 `plugins/` 目录。
 2. 启动服务端；首次启动会从插件 jar 写出默认 `plugins/HorizonGacha/config.yml`、`data.yml`，以及 `messages/whale.yml` 与 `messages/neutral.yml` 两份文案文件。
 3. 给管理员授予 `horizongacha.admin`（默认 OP 拥有），普通玩家默认拥有 `horizongacha.use`。
 4. 默认配置不会自动开启定时抽卡：用 `/ckadmin target <玩家名|auto>` 设置目标，再用 `/ckadmin extend 15` 开场；`/ckadmin status` 复核。
@@ -103,7 +104,8 @@
 - `gacha.lottery.*`：大乐透周期、提醒、保底名额与每名报名者增加名额。
 - `redpacket.*`：默认份数、最大份数、有效期、单红包最大件数、是否允许自抢、是否广播等。
 - `pool-items.max-items-per-player` / `max-types-per-player`：每玩家每渠道投稿与红包额度（默认 2048 / 64）。
-- `messages.style`：文案风格，默认 `whale`（鲸鱼娘）；设为 `neutral` 使用中性说明文案；也可以填入自定义名称并放置 `messages/<名称>.yml`。修改后执行 `/ckadmin reload` 即可生效。
+- `messages.style`：文案风格，默认 `whale`（GUI 中性文字 + 聊天/播报鲸鱼娘）；设为 `neutral` 使用全中性说明文案；也可以填入自定义名称并放置 `messages/<名称>.yml`。修改后执行 `/ckadmin reload` 即可生效。
+- 从 2.2.0 升级到 2.2.1 时，可直接用新版 `messages/whale.yml` 覆盖数据目录中的同名文件，再执行 `/ckadmin reload`，无需重启服务端即可让 GUI 切换为中性文字。
 
 ### 文案文件
 
@@ -156,7 +158,7 @@ group:
 mvn -B -DskipTests package
 ```
 
-产物位于 `target/HorizonGacha-2.2.0.jar`。构建使用 `libs/bukkit-api-1.7.10.jar` 作为编译期 API，并使用 Maven Shade 将 MySQL Connector/J 打包进插件 jar。
+产物位于 `target/HorizonGacha-2.2.1.jar`。构建使用 `libs/bukkit-api-1.7.10.jar` 作为编译期 API，并使用 Maven Shade 将 MySQL Connector/J 打包进插件 jar。
 
 ## 概率说明
 
