@@ -113,11 +113,43 @@ public final class LotteryService {
         Bukkit.broadcastMessage(line);
     }
 
+    /** 本期基础奖励份数 = 保底份数 + 每名报名者增加的份数。 */
+    private int baseRewardCount(int joined) {
+        return plugin.getSettings().lotteryMinSlots + joined * plugin.getSettings().lotterySlotsPerEntry;
+    }
+
+    /** 按正常档位概率抽取一份基础奖励：先按档位权重抽档，再在该档内置 buff 与直接进奖池投稿中等概率抽取。 */
+    private DrawOutcome drawBaseReward(List<PoolItem> normalPool) {
+        for (int attempt = 0; attempt < 200; attempt++) {
+            Tier tier = Tier.draw(random);
+            List<BuffPick> builtins = BuffPool.forTier(tier);
+            List<PoolItem> cards = new ArrayList<PoolItem>();
+            for (PoolItem card : normalPool) {
+                if (card.tier == tier) {
+                    cards.add(card);
+                }
+            }
+            int total = builtins.size() + cards.size();
+            if (total == 0) {
+                continue;
+            }
+            int idx = random.nextInt(total);
+            if (idx < builtins.size()) {
+                return new DrawOutcome(builtins.get(idx), null);
+            }
+            PoolItem chosen = cards.get(idx - builtins.size());
+            normalPool.remove(chosen);
+            return new DrawOutcome(null, chosen);
+        }
+        List<BuffPick> fallback = BuffPool.highTierPool();
+        return new DrawOutcome(fallback.get(random.nextInt(fallback.size())), null);
+    }
+
     private void announceOpen() {
         Messages msg = plugin.getMessages();
         GameData.Lottery lot = lot();
         int joined = lot.entered.size();
-        int slots = Math.max(plugin.getSettings().lotteryMinSlots, joined * plugin.getSettings().lotterySlotsPerEntry);
+        int slots = baseRewardCount(joined);
         say(msg.get("lottery.open.title"));
         say(msg.get("lottery.open.body", "prefix", msg.get("gacha.prefix"), "round", lot.round,
                 "hours", plugin.getSettings().lotteryPeriodHours, "joined", joined, "slots", slots));
@@ -127,7 +159,7 @@ public final class LotteryService {
         Messages msg = plugin.getMessages();
         GameData.Lottery lot = lot();
         int joined = lot.entered.size();
-        int slots = Math.max(plugin.getSettings().lotteryMinSlots, joined * plugin.getSettings().lotterySlotsPerEntry);
+        int slots = baseRewardCount(joined);
         String bodyKey = "remindHalf".equals(key) ? "lottery.remind.half.body"
                 : ("remindTen".equals(key) ? "lottery.remind.ten.body" : "lottery.remind.other.body");
         say(msg.get(bodyKey, "prefix", msg.get("gacha.prefix"), "round", lot.round, "label", label,
@@ -367,8 +399,7 @@ public final class LotteryService {
         }
 
         List<BuffPick> hiPool = BuffPool.highTierPool();
-        int slots = Math.max(plugin.getSettings().lotteryMinSlots,
-                joined * plugin.getSettings().lotterySlotsPerEntry);
+        int slots = baseRewardCount(joined);
         String[] drawn = new String[slots];
         for (int i = 0; i < slots; i++) {
             drawn[i] = entries.get(random.nextInt(entries.size())).getKey();
@@ -402,18 +433,7 @@ public final class LotteryService {
             List<DrawOutcome> picks = new ArrayList<DrawOutcome>();
             wins.put(who, picks);
             for (int i = 0; i < ce.getValue(); i++) {
-                DrawOutcome outcome;
-                if (!normalPool.isEmpty()) {
-                    int idx = random.nextInt(hiPool.size() + normalPool.size());
-                    if (idx < hiPool.size()) {
-                        outcome = new DrawOutcome(hiPool.get(idx), null);
-                    } else {
-                        PoolItem card = normalPool.remove(idx - hiPool.size());
-                        outcome = new DrawOutcome(null, card);
-                    }
-                } else {
-                    outcome = new DrawOutcome(hiPool.get(random.nextInt(hiPool.size())), null);
-                }
+                DrawOutcome outcome = drawBaseReward(normalPool);
                 picks.add(outcome);
                 recordAward(who, nameById.get(who), roundNo, outcome, createdAt);
             }
@@ -472,10 +492,8 @@ public final class LotteryService {
         plugin.getStore().save();
 
         say(msg.get("lottery.draw.title", "prefix", msg.get("gacha.prefix")));
-        say(msg.get("lottery.draw.intro", "prefix", msg.get("gacha.prefix"), "round", roundNo, "joined", joined, "slots", slots));
-        if (guaranteedCount > 0) {
-            say(msg.get("lottery.draw.guaranteed_line", "prefix", msg.get("gacha.prefix"), "items", guaranteedCount));
-        }
+        say(msg.get("lottery.draw.intro", "prefix", msg.get("gacha.prefix"), "round", roundNo, "joined", joined,
+                "slots", slots, "items", guaranteedCount, "total", slots + guaranteedCount));
 
         List<Map.Entry<String, List<DrawOutcome>>> ordered = new ArrayList<Map.Entry<String, List<DrawOutcome>>>(wins.entrySet());
         Collections.sort(ordered, new Comparator<Map.Entry<String, List<DrawOutcome>>>() {

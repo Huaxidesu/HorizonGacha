@@ -98,12 +98,17 @@ public final class PoolSubmitMenu extends BaseMenu {
             info.addAll(msg.list("poolsubmit.info.base", "channel", plugin.getPoolItems().channelLabel(channel),
                     "tier", selectedTier.getDisplay(), "weight", selectedTier.getWeight()));
             if (lottery) {
-                int builtin = BuffPool.highTierPool().size();
-                int existing = plugin.getPoolItems().countChannel(PoolItem.CHANNEL_LOTTERY);
-                double per = 1.0D / Math.max(1, builtin + existing + slots);
-                info.addAll(msg.list("poolsubmit.info.calc.lottery", "builtin", builtin, "existing", existing,
-                        "slots", slots, "total", builtin + existing + slots,
-                        "chance", PoolItemService.formatPercent(per)));
+                if (guaranteedForDraw) {
+                    info.addAll(msg.list("poolsubmit.info.calc.lottery.current", "slots", slots));
+                } else {
+                    int builtin = BuffPool.forTier(selectedTier).size();
+                    int existing = plugin.getPoolItems().countNormalLotteryTier(selectedTier);
+                    int total = builtin + existing + slots;
+                    double per = (selectedTier.getWeight() / 100.0D) / Math.max(1, total);
+                    info.addAll(msg.list("poolsubmit.info.calc.lottery.pool", "weight", selectedTier.getWeight(),
+                            "builtin", builtin, "existing", existing, "slots", slots, "total", total,
+                            "chance", PoolItemService.formatPercent(per)));
+                }
             } else {
                 int builtin = BuffPool.forTier(selectedTier).size();
                 int existing = plugin.getPoolItems().countChannelTier(PoolItem.CHANNEL_GACHA, selectedTier);

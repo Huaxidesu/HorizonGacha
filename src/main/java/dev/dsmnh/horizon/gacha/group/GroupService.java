@@ -1544,7 +1544,7 @@ public final class GroupService {
             return plugin.getSettings().lotteryMinSlots;
         }
         int joined = lotteryEnteredCount(r.roundNo);
-        return Math.max(plugin.getSettings().lotteryMinSlots, joined * plugin.getSettings().lotterySlotsPerEntry);
+        return plugin.getSettings().lotteryMinSlots + joined * plugin.getSettings().lotterySlotsPerEntry;
     }
 
     public int lotteryEnteredCount(final int roundNo) {
@@ -1637,7 +1637,7 @@ public final class GroupService {
             return msg.get("lottery.admin.uninit");
         }
         int entered = lotteryEnteredCount(r.roundNo);
-        int slots = Math.max(plugin.getSettings().lotteryMinSlots, entered * plugin.getSettings().lotterySlotsPerEntry);
+        int slots = plugin.getSettings().lotteryMinSlots + entered * plugin.getSettings().lotterySlotsPerEntry;
         return msg.get("lottery.status_line", "round", r.roundNo, "phase", lotteryPhase(now), "joined", entered,
                 "end", TimeText.clock(r.endAt), "slots", slots, "min", plugin.getSettings().lotteryMinSlots,
                 "next", TimeText.clockShort(lotteryNextStart(now)));
@@ -1729,7 +1729,7 @@ public final class GroupService {
             }
             Messages msg = plugin.getMessages();
             int joined = lotteryEnteredCount(r.roundNo);
-            int slots = Math.max(plugin.getSettings().lotteryMinSlots, joined * plugin.getSettings().lotterySlotsPerEntry);
+            int slots = plugin.getSettings().lotteryMinSlots + joined * plugin.getSettings().lotterySlotsPerEntry;
             if (!r.announced) {
                 final int roundNo = r.roundNo;
                 boolean won = tryFlag(roundNo, "announced");
@@ -1777,6 +1777,33 @@ public final class GroupService {
                 }
             }
         });
+    }
+
+    /** 按正常档位概率抽取一份基础奖励：先按档位权重抽档，再在该档内置 buff 与直接进奖池投稿中等概率抽取。 */
+    private DrawOutcome drawLotteryBaseReward(List<PoolItem> normalPool) {
+        for (int attempt = 0; attempt < 200; attempt++) {
+            Tier tier = Tier.draw(random);
+            List<BuffPick> builtins = BuffPool.forTier(tier);
+            List<PoolItem> cards = new ArrayList<PoolItem>();
+            for (PoolItem card : normalPool) {
+                if (card.tier == tier) {
+                    cards.add(card);
+                }
+            }
+            int total = builtins.size() + cards.size();
+            if (total == 0) {
+                continue;
+            }
+            int idx = random.nextInt(total);
+            if (idx < builtins.size()) {
+                return new DrawOutcome(builtins.get(idx), null);
+            }
+            PoolItem chosen = cards.get(idx - builtins.size());
+            normalPool.remove(chosen);
+            return new DrawOutcome(null, chosen);
+        }
+        List<BuffPick> fallback = BuffPool.highTierPool();
+        return new DrawOutcome(fallback.get(random.nextInt(fallback.size())), null);
     }
 
     private void insertClaimedItemAward(Connection c, PoolItem card, String who, String whoName, long now, Messages msg) throws Exception {
@@ -1873,7 +1900,7 @@ public final class GroupService {
                         return false;
                     }
                     List<BuffPick> hiPool = BuffPool.highTierPool();
-                    int slots = Math.max(plugin.getSettings().lotteryMinSlots, joined * plugin.getSettings().lotterySlotsPerEntry);
+                    int slots = plugin.getSettings().lotteryMinSlots + joined * plugin.getSettings().lotterySlotsPerEntry;
                     String[] drawn = new String[slots];
                     for (int i = 0; i < slots; i++) {
                         drawn[i] = entries.get(random.nextInt(entries.size())).getKey();
@@ -1916,18 +1943,7 @@ public final class GroupService {
                         List<DrawOutcome> picks = new ArrayList<DrawOutcome>();
                         wins.put(who, picks);
                         for (int i = 0; i < ce.getValue(); i++) {
-                            DrawOutcome outcome;
-                            if (!normalPool.isEmpty()) {
-                                int idx = random.nextInt(hiPool.size() + normalPool.size());
-                                if (idx < hiPool.size()) {
-                                    outcome = new DrawOutcome(hiPool.get(idx), null);
-                                } else {
-                                    PoolItem card = normalPool.remove(idx - hiPool.size());
-                                    outcome = new DrawOutcome(null, card);
-                                }
-                            } else {
-                                outcome = new DrawOutcome(hiPool.get(random.nextInt(hiPool.size())), null);
-                            }
+                            DrawOutcome outcome = drawLotteryBaseReward(normalPool);
                             picks.add(outcome);
                             if (outcome.isCard()) {
                                 insertClaimedItemAward(c, outcome.card, who, nameById.get(who), now, msg);
@@ -1980,10 +1996,8 @@ public final class GroupService {
                     }
                     List<String> lines = new ArrayList<String>();
                     lines.add(msg.get("lottery.draw.title", "prefix", msg.get("gacha.prefix")));
-                    lines.add(msg.get("lottery.draw.intro", "prefix", msg.get("gacha.prefix"), "round", roundNo, "joined", joined, "slots", slots));
-                    if (guaranteedCount > 0) {
-                        lines.add(msg.get("lottery.draw.guaranteed_line", "prefix", msg.get("gacha.prefix"), "items", guaranteedCount));
-                    }
+                    lines.add(msg.get("lottery.draw.intro", "prefix", msg.get("gacha.prefix"), "round", roundNo, "joined", joined,
+                            "slots", slots, "items", guaranteedCount, "total", slots + guaranteedCount));
                     List<Map.Entry<String, List<DrawOutcome>>> ordered = new ArrayList<Map.Entry<String, List<DrawOutcome>>>(wins.entrySet());
                     Collections.sort(ordered, new Comparator<Map.Entry<String, List<DrawOutcome>>>() {
                         @Override

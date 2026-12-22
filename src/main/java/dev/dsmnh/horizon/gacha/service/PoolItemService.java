@@ -455,14 +455,9 @@ public final class PoolItemService {
             if (item.guaranteed) {
                 return 1.0D;
             }
-            int builtin = BuffPool.highTierPool().size();
-            int cards = 0;
-            for (PoolItem other : byChannel(PoolItem.CHANNEL_LOTTERY)) {
-                if (!other.guaranteed) {
-                    cards++;
-                }
-            }
-            return 1.0D / Math.max(1, builtin + cards);
+            int builtin = BuffPool.forTier(item.tier).size();
+            int cards = countNormalLotteryTier(item.tier);
+            return (item.tier.getWeight() / 100.0D) / Math.max(1, builtin + cards);
         }
         int builtin = BuffPool.forTier(item.tier).size();
         int cards = countChannelTier(PoolItem.CHANNEL_GACHA, item.tier);
@@ -470,6 +465,17 @@ public final class PoolItemService {
     }
 
     /** 列表与投稿成功提示使用的展示文本；必发投稿显示 100%（本期必定发放）。 */
+    /** 大乐透直接进奖池的普通投稿按档位统计格数，必发投稿不参与档位概率。 */
+    public int countNormalLotteryTier(Tier tier) {
+        int count = 0;
+        for (PoolItem other : byChannel(PoolItem.CHANNEL_LOTTERY)) {
+            if (!other.guaranteed && other.tier == tier) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     public String chanceText(PoolItem item) {
         if (item != null && isLotteryChannel(item.channel) && item.guaranteed) {
             return plugin.getMessages().get("pool.chance.guaranteed");
