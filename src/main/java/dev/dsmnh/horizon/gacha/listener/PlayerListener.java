@@ -12,6 +12,7 @@ import org.bukkit.inventory.Inventory;
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
 import dev.dsmnh.horizon.gacha.gui.EnvelopeEditMenu;
 import dev.dsmnh.horizon.gacha.gui.PoolSubmitMenu;
+import dev.dsmnh.horizon.gacha.gui.SpecialPrizeMenu;
 
 /** 玩家上线退回红包、目标上线后 3 秒补抽一次、退出时退回编辑区物品。 */
 public final class PlayerListener implements Listener {
@@ -60,6 +61,9 @@ public final class PlayerListener implements Listener {
             }
             if (top != null && top.getHolder() instanceof PoolSubmitMenu) {
                 ((PoolSubmitMenu) top.getHolder()).forceRefund(false);
+            }
+            if (top != null && top.getHolder() instanceof SpecialPrizeMenu) {
+                ((SpecialPrizeMenu) top.getHolder()).forceRefund(false);
             }
         } catch (Throwable t) {
             plugin.getLogger().warning("退出退回塞红包物品失败: " + t);

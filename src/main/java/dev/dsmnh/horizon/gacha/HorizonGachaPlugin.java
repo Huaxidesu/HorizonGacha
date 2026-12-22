@@ -21,6 +21,7 @@ import dev.dsmnh.horizon.gacha.data.GameData;
 import dev.dsmnh.horizon.gacha.group.GroupService;
 import dev.dsmnh.horizon.gacha.gui.EnvelopeEditMenu;
 import dev.dsmnh.horizon.gacha.gui.PoolSubmitMenu;
+import dev.dsmnh.horizon.gacha.gui.SpecialPrizeMenu;
 import dev.dsmnh.horizon.gacha.listener.AfkTracker;
 import dev.dsmnh.horizon.gacha.listener.ChatListener;
 import dev.dsmnh.horizon.gacha.listener.CommandShortcutListener;
@@ -217,6 +218,9 @@ public final class HorizonGachaPlugin extends JavaPlugin {
                 }
                 if (top != null && top.getHolder() instanceof PoolSubmitMenu) {
                     ((PoolSubmitMenu) top.getHolder()).forceRefund(true);
+                }
+                if (top != null && top.getHolder() instanceof SpecialPrizeMenu) {
+                    ((SpecialPrizeMenu) top.getHolder()).forceRefund(true);
                 }
             } catch (Throwable t) {
                 getLogger().warning("关闭塞红包界面失败: " + t);

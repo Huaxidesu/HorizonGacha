@@ -9,15 +9,19 @@ import java.util.Map;
 import java.util.Random;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
 import dev.dsmnh.horizon.gacha.data.GameData;
 import dev.dsmnh.horizon.gacha.data.PoolItem;
+import dev.dsmnh.horizon.gacha.data.SpecialItem;
 import dev.dsmnh.horizon.gacha.model.BuffPick;
 import dev.dsmnh.horizon.gacha.model.BuffPool;
 import dev.dsmnh.horizon.gacha.model.DrawOutcome;
 import dev.dsmnh.horizon.gacha.model.Tier;
+import dev.dsmnh.horizon.gacha.util.ItemText;
 import dev.dsmnh.horizon.gacha.util.Messages;
 import dev.dsmnh.horizon.gacha.util.TimeText;
 
@@ -243,18 +247,112 @@ public final class LotteryService {
                 "min", plugin.getSettings().lotteryMinSlots, "next", TimeText.clockShort(nextStart(now)));
     }
 
+    // ------------------------------------------------------------------ 天选之人奖项与最低参加人数
+
+    public int getSpecialThreshold() {
+        if (groupActive()) {
+            return plugin.getGroup().getSpecialThreshold();
+        }
+        int value = plugin.getData().lotterySpecialThreshold;
+        if (value <= 0) {
+            value = plugin.getSettings().lotterySpecialThreshold;
+        }
+        return Math.max(1, Math.min(10000, value));
+    }
+
+    public int adjustSpecialThreshold(int delta) {
+        if (groupActive()) {
+            return plugin.getGroup().adjustSpecialThreshold(delta);
+        }
+        int next = Math.max(1, Math.min(10000, getSpecialThreshold() + delta));
+        plugin.getData().lotterySpecialThreshold = next;
+        plugin.getStore().save();
+        return next;
+    }
+
+    public List<SpecialItem> listSpecialItems() {
+        if (groupActive()) {
+            return plugin.getGroup().listSpecialItems();
+        }
+        return new ArrayList<SpecialItem>(plugin.getData().specialItems);
+    }
+
+    public List<SpecialItem> addSpecialItems(Player donor, List<ItemStack> content) {
+        if (groupActive()) {
+            return plugin.getGroup().addSpecialItems(donor, content);
+        }
+        Messages msg = plugin.getMessages();
+        List<ItemStack> clean = new ArrayList<ItemStack>();
+        if (content != null) {
+            for (ItemStack stack : content) {
+                if (stack != null && stack.getType() != Material.AIR && stack.getAmount() > 0) {
+                    clean.add(stack.clone());
+                }
+            }
+        }
+        if (clean.isEmpty()) {
+            throw new IllegalArgumentException(msg.get("special.msg.empty"));
+        }
+        long now = System.currentTimeMillis();
+        List<SpecialItem> created = new ArrayList<SpecialItem>();
+        for (ItemStack stack : clean) {
+            SpecialItem item = new SpecialItem();
+            item.id = plugin.getData().nextSpecialItemId++;
+            item.donorId = donor.getUniqueId().toString();
+            item.donorName = donor.getName();
+            item.createdAt = now;
+            item.item = stack.clone();
+            plugin.getData().specialItems.add(item);
+            created.add(item);
+        }
+        plugin.getStore().save();
+        return created;
+    }
+
+    public List<ItemStack> withdrawSpecialItems() {
+        if (groupActive()) {
+            return plugin.getGroup().withdrawSpecialItems();
+        }
+        List<ItemStack> out = new ArrayList<ItemStack>();
+        for (SpecialItem s : plugin.getData().specialItems) {
+            if (s.item != null) {
+                out.add(s.item.clone());
+            }
+        }
+        plugin.getData().specialItems.clear();
+        plugin.getStore().save();
+        return out;
+    }
+
+    private String specialSummary(List<SpecialItem> items) {
+        Messages msg = plugin.getMessages();
+        StringBuilder sb = new StringBuilder();
+        int shown = Math.min(4, items.size());
+        for (int i = 0; i < shown; i++) {
+            if (i > 0) {
+                sb.append(msg.get("common.list_sep"));
+            }
+            sb.append(items.get(i).describe());
+        }
+        if (items.size() > shown) {
+            sb.append(msg.get("common.more_items", "count", items.size() - shown));
+        }
+        return sb.toString();
+    }
+
     public boolean draw(long now) {
         if (groupActive()) {
             return plugin.getGroup().drawLottery(now);
         }
         Messages msg = plugin.getMessages();
+        int specialThreshold = getSpecialThreshold();
         GameData.Lottery lot = lot();
         List<Map.Entry<String, String>> entries = new ArrayList<Map.Entry<String, String>>(lot.entered.entrySet());
         int joined = entries.size();
         int roundNo = lot.round;
         if (entries.isEmpty()) {
             say(msg.get("lottery.draw.empty", "prefix", msg.get("gacha.prefix"), "round", roundNo,
-                    "threshold", plugin.getSettings().lotterySpecialThreshold));
+                    "threshold", specialThreshold));
             plugin.getLogger().info("大乐透第 " + roundNo + " 期流局（无人报名）");
             initRound(now, false);
             return false;
@@ -304,7 +402,8 @@ public final class LotteryService {
 
         String chosen = null;
         String chosenId = null;
-        if (joined > plugin.getSettings().lotterySpecialThreshold) {
+        List<SpecialItem> specialPrizes = new ArrayList<SpecialItem>();
+        if (joined >= specialThreshold) {
             Map.Entry<String, String> pick = entries.get(random.nextInt(entries.size()));
             chosen = pick.getValue();
             chosenId = pick.getKey();
@@ -317,14 +416,32 @@ public final class LotteryService {
             a.buffName = chosen;
             a.createdAt = createdAt;
             plugin.getData().lotteryAwards.add(a);
-            plugin.getLogger().info("大乐透第 " + roundNo + " 期天选之人：" + chosen);
+            specialPrizes.addAll(plugin.getData().specialItems);
+            plugin.getData().specialItems.clear();
+            for (SpecialItem special : specialPrizes) {
+                if (special.item == null) {
+                    continue;
+                }
+                GameData.LotteryAward prize = new GameData.LotteryAward();
+                prize.id = plugin.getData().nextLotteryAwardId++;
+                prize.roundNo = roundNo;
+                prize.playerId = chosenId;
+                prize.playerName = chosen;
+                prize.prizeType = "special_item";
+                prize.buffName = special.describe();
+                prize.extra = special.donorName;
+                prize.item = special.item.clone();
+                prize.createdAt = createdAt;
+                plugin.getData().lotteryAwards.add(prize);
+            }
+            plugin.getLogger().info("大乐透第 " + roundNo + " 期天选之人：" + chosen + "（天选之人奖项 " + specialPrizes.size() + " 格）");
         }
 
         // 先把所有奖励与投稿物品扣减写入存档，再给在线玩家发放；离线玩家上线后补发。
         plugin.getStore().save();
 
         say(msg.get("lottery.draw.title", "prefix", msg.get("gacha.prefix")));
-        say(msg.get("lottery.draw.intro", "prefix", msg.get("gacha.prefix"), "joined", joined, "slots", slots));
+        say(msg.get("lottery.draw.intro", "prefix", msg.get("gacha.prefix"), "round", roundNo, "joined", joined, "slots", slots));
 
         List<Map.Entry<String, List<DrawOutcome>>> ordered = new ArrayList<Map.Entry<String, List<DrawOutcome>>>(wins.entrySet());
         Collections.sort(ordered, new Comparator<Map.Entry<String, List<DrawOutcome>>>() {
@@ -350,9 +467,13 @@ public final class LotteryService {
 
         if (chosen != null) {
             say(msg.get("lottery.draw.warp", "prefix", msg.get("gacha.prefix"), "chosen", chosen));
+            if (!specialPrizes.isEmpty()) {
+                say(msg.get("lottery.draw.warp_prizes", "prefix", msg.get("gacha.prefix"),
+                        "items", specialSummary(specialPrizes)));
+            }
         } else {
             say(msg.get("lottery.draw.no_warp", "prefix", msg.get("gacha.prefix"), "joined", joined,
-                    "threshold", plugin.getSettings().lotterySpecialThreshold));
+                    "threshold", specialThreshold));
         }
 
         // 在线中奖者立即发放（包含本期之前遗留的待发奖励）；离线中奖者等待上线补发。
@@ -444,6 +565,13 @@ public final class LotteryService {
                     plugin.getGacha().dispatch("thaumcraft warp " + player.getName() + " set 0 ALL");
                     player.sendMessage(msg.get("lottery.reward.warp_private"));
                     picks.add(msg.get("lottery.outcome.warp"));
+                } else if ("special_item".equals(a.prizeType)) {
+                    if (a.item == null) {
+                        plugin.getLogger().warning("大乐透待发天选之人奖项物品为空: award #" + a.id);
+                        continue;
+                    }
+                    plugin.getPoolItems().giveItem(player, a.item.clone());
+                    picks.add(msg.get("lottery.outcome.special_item", "item", ItemText.describe(a.item)));
                 } else if ("item".equals(a.prizeType)) {
                     PoolItem card = new PoolItem();
                     card.channel = PoolItem.CHANNEL_LOTTERY;

@@ -48,12 +48,17 @@ public final class GameData {
     public long nextLotteryAwardId = 1L;
     public List<LotteryAward> lotteryAwards = new ArrayList<LotteryAward>();
 
+    // ------------------------------------------------ 天选之人奖项（管理员存入）
+    public int lotterySpecialThreshold = 0;
+    public long nextSpecialItemId = 1L;
+    public List<SpecialItem> specialItems = new ArrayList<SpecialItem>();
+
     public static final class LotteryAward {
         public long id;
         public int roundNo;
         public String playerId = "";
         public String playerName = "";
-        /** buff / item / warp */
+        /** buff / item / warp / special_item */
         public String prizeType = "buff";
         public String buffTier = "";
         public int buffId;

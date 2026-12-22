@@ -25,6 +25,7 @@ import org.bukkit.inventory.ItemStack;
 
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
 import dev.dsmnh.horizon.gacha.data.PoolItem;
+import dev.dsmnh.horizon.gacha.data.SpecialItem;
 import dev.dsmnh.horizon.gacha.model.BuffPick;
 import dev.dsmnh.horizon.gacha.model.BuffPool;
 import dev.dsmnh.horizon.gacha.model.DrawOutcome;
@@ -376,6 +377,282 @@ public final class GroupService {
             }
         });
         lastEventId = newCursor[0];
+    }
+
+    // ------------------------------------------------------------------ 天选之人奖项与最低参加人数
+
+    private static final String SETTING_SPECIAL_THRESHOLD = "lottery_special_threshold";
+
+    private int readSpecialThreshold(Connection c, boolean forUpdate) throws Exception {
+        try (PreparedStatement ps = c.prepareStatement("SELECT setting_value FROM " + db.table("settings")
+                + " WHERE group_id=? AND setting_key=?" + (forUpdate ? " FOR UPDATE" : ""))) {
+            ps.setString(1, getGroupId());
+            ps.setString(2, SETTING_SPECIAL_THRESHOLD);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    try {
+                        int value = Integer.parseInt(rs.getString(1).trim());
+                        return Math.max(1, Math.min(10000, value));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+        }
+        return Math.max(1, Math.min(10000, plugin.getSettings().lotterySpecialThreshold));
+    }
+
+    public int getSpecialThreshold() {
+        if (!isActive()) {
+            return Math.max(1, plugin.getSettings().lotterySpecialThreshold);
+        }
+        try {
+            return db.query(new GroupDatabase.SqlFunction<Integer>() {
+                @Override
+                public Integer apply(Connection c) throws Exception {
+                    return readSpecialThreshold(c, false);
+                }
+            });
+        } catch (Throwable t) {
+            logError("读取天选之人最低参加人数失败", t);
+            return Math.max(1, plugin.getSettings().lotterySpecialThreshold);
+        }
+    }
+
+    /** 调整最低参加人数并持久化到群组设置表；失败返回 -1。 */
+    public int adjustSpecialThreshold(final int delta) {
+        if (!isActive()) {
+            return -1;
+        }
+        try {
+            return db.transaction(new GroupDatabase.SqlFunction<Integer>() {
+                @Override
+                public Integer apply(Connection c) throws Exception {
+                    int current = readSpecialThreshold(c, true);
+                    int next = Math.max(1, Math.min(10000, current + delta));
+                    long now = System.currentTimeMillis();
+                    try (PreparedStatement upd = c.prepareStatement("UPDATE " + db.table("settings")
+                            + " SET setting_value=?, updated_at=? WHERE group_id=? AND setting_key=?")) {
+                        upd.setString(1, String.valueOf(next));
+                        upd.setLong(2, now);
+                        upd.setString(3, getGroupId());
+                        upd.setString(4, SETTING_SPECIAL_THRESHOLD);
+                        if (upd.executeUpdate() == 0) {
+                            try (PreparedStatement ins = c.prepareStatement("INSERT INTO " + db.table("settings")
+                                    + " (group_id, setting_key, setting_value, updated_at) VALUES (?,?,?,?)")) {
+                                ins.setString(1, getGroupId());
+                                ins.setString(2, SETTING_SPECIAL_THRESHOLD);
+                                ins.setString(3, String.valueOf(next));
+                                ins.setLong(4, now);
+                                ins.executeUpdate();
+                            }
+                        }
+                    }
+                    return next;
+                }
+            });
+        } catch (Throwable t) {
+            logError("保存天选之人最低参加人数失败", t);
+            return -1;
+        }
+    }
+
+    private SpecialItem readSpecialItem(ResultSet rs) {
+        try {
+            SpecialItem item = new SpecialItem();
+            item.id = rs.getLong("id");
+            item.donorId = rs.getString("donor_uuid");
+            item.donorName = rs.getString("donor_name");
+            item.createdAt = rs.getLong("created_at");
+            byte[] blob = rs.getBytes("item_blob");
+            if (blob == null) {
+                return null;
+            }
+            item.item = ItemCodec.decode(new String(blob, StandardCharsets.UTF_8));
+            return item.item == null ? null : item;
+        } catch (Throwable t) {
+            plugin.getLogger().warning("读取群组天选之人奖项物品失败: " + t);
+            return null;
+        }
+    }
+
+    public List<SpecialItem> listSpecialItems() {
+        if (!isActive()) {
+            return new ArrayList<SpecialItem>();
+        }
+        try {
+            return db.query(new GroupDatabase.SqlFunction<List<SpecialItem>>() {
+                @Override
+                public List<SpecialItem> apply(Connection c) throws Exception {
+                    List<SpecialItem> out = new ArrayList<SpecialItem>();
+                    try (PreparedStatement ps = c.prepareStatement("SELECT id,donor_uuid,donor_name,created_at,item_blob FROM "
+                            + db.table("special_items") + " WHERE group_id=? ORDER BY id ASC")) {
+                        ps.setString(1, getGroupId());
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                SpecialItem item = readSpecialItem(rs);
+                                if (item != null) {
+                                    out.add(item);
+                                }
+                            }
+                        }
+                    }
+                    return out;
+                }
+            });
+        } catch (Throwable t) {
+            logError("查询天选之人奖项物品失败", t);
+            return new ArrayList<SpecialItem>();
+        }
+    }
+
+    public List<SpecialItem> addSpecialItems(final Player donor, final List<ItemStack> content) {
+        final List<ItemStack> clean = new ArrayList<ItemStack>();
+        if (content != null) {
+            for (ItemStack stack : content) {
+                if (stack != null && stack.getType() != org.bukkit.Material.AIR && stack.getAmount() > 0) {
+                    clean.add(stack.clone());
+                }
+            }
+        }
+        if (clean.isEmpty()) {
+            throw new IllegalArgumentException(plugin.getMessages().get("special.msg.empty"));
+        }
+        if (!isActive()) {
+            throw new IllegalStateException(plugin.getMessages().get("special.msg.db_failed"));
+        }
+        final long now = System.currentTimeMillis();
+        try {
+            return db.transaction(new GroupDatabase.SqlFunction<List<SpecialItem>>() {
+                @Override
+                public List<SpecialItem> apply(Connection c) throws Exception {
+                    List<SpecialItem> created = new ArrayList<SpecialItem>();
+                    for (ItemStack stack : clean) {
+                        try (PreparedStatement ins = c.prepareStatement("INSERT INTO " + db.table("special_items")
+                                + " (group_id, donor_uuid, donor_name, item_blob, type_key, total_units, created_at) VALUES (?,?,?,?,?,?,?)",
+                                Statement.RETURN_GENERATED_KEYS)) {
+                            ins.setString(1, getGroupId());
+                            ins.setString(2, donor.getUniqueId().toString());
+                            ins.setString(3, donor.getName());
+                            ins.setBytes(4, ItemCodec.encode(stack).getBytes(StandardCharsets.UTF_8));
+                            ins.setString(5, plugin.getPoolItems().typeKey(stack));
+                            ins.setInt(6, stack.getAmount());
+                            ins.setLong(7, now);
+                            ins.executeUpdate();
+                            SpecialItem item = new SpecialItem();
+                            try (ResultSet keys = ins.getGeneratedKeys()) {
+                                if (keys.next()) {
+                                    item.id = keys.getLong(1);
+                                }
+                            }
+                            item.donorId = donor.getUniqueId().toString();
+                            item.donorName = donor.getName();
+                            item.createdAt = now;
+                            item.item = stack.clone();
+                            created.add(item);
+                        }
+                    }
+                    return created;
+                }
+            });
+        } catch (Throwable t) {
+            logError("保存天选之人奖项物品失败", t);
+            throw new IllegalStateException(plugin.getMessages().get("special.msg.db_failed"));
+        }
+    }
+
+    /** 管理员取回全部已存入的天选之人奖项物品，并清空奖项。 */
+    public List<ItemStack> withdrawSpecialItems() {
+        if (!isActive()) {
+            throw new IllegalStateException(plugin.getMessages().get("special.msg.db_failed"));
+        }
+        try {
+            return db.transaction(new GroupDatabase.SqlFunction<List<ItemStack>>() {
+                @Override
+                public List<ItemStack> apply(Connection c) throws Exception {
+                    List<ItemStack> out = new ArrayList<ItemStack>();
+                    try (PreparedStatement ps = c.prepareStatement("SELECT id, item_blob FROM " + db.table("special_items")
+                            + " WHERE group_id=? ORDER BY id ASC FOR UPDATE")) {
+                        ps.setString(1, getGroupId());
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                ItemStack item = decodeBlob(rs.getBytes(2));
+                                if (item != null) {
+                                    out.add(item);
+                                }
+                            }
+                        }
+                    }
+                    try (PreparedStatement del = c.prepareStatement("DELETE FROM " + db.table("special_items") + " WHERE group_id=?")) {
+                        del.setString(1, getGroupId());
+                        del.executeUpdate();
+                    }
+                    return out;
+                }
+            });
+        } catch (Throwable t) {
+            logError("取回天选之人奖项物品失败", t);
+            throw new IllegalStateException(plugin.getMessages().get("special.msg.db_failed"));
+        }
+    }
+
+    /** 开奖事务内调用：把当前全部天选之人奖项物品转为中奖者的待发奖记录。 */
+    private List<SpecialItem> consumeSpecialItems(Connection c, String playerId, String playerName, String reason, long now) throws Exception {
+        List<SpecialItem> out = new ArrayList<SpecialItem>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id, donor_uuid, donor_name, created_at, item_blob, type_key, total_units FROM "
+                + db.table("special_items") + " WHERE group_id=? ORDER BY id ASC FOR UPDATE")) {
+            ps.setString(1, getGroupId());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    SpecialItem item = new SpecialItem();
+                    item.id = rs.getLong("id");
+                    item.donorId = rs.getString("donor_uuid");
+                    item.donorName = rs.getString("donor_name");
+                    item.createdAt = rs.getLong("created_at");
+                    item.item = decodeBlob(rs.getBytes("item_blob"));
+                    if (item.item != null) {
+                        out.add(item);
+                    }
+                }
+            }
+        }
+        if (out.isEmpty()) {
+            return out;
+        }
+        try (PreparedStatement del = c.prepareStatement("DELETE FROM " + db.table("special_items") + " WHERE group_id=?")) {
+            del.setString(1, getGroupId());
+            del.executeUpdate();
+        }
+        for (SpecialItem item : out) {
+            try (PreparedStatement ins = c.prepareStatement("INSERT INTO " + db.table("awards")
+                    + " (group_id, award_type, player_uuid, player_name, item_blob, type_key, total_units, extra, reason, status, created_at) VALUES (?, 'lottery_special_item', ?,?,?,?,?,?,?, 'pending', ?)")) {
+                ins.setString(1, getGroupId());
+                ins.setString(2, playerId);
+                ins.setString(3, playerName);
+                ins.setBytes(4, ItemCodec.encode(item.item).getBytes(StandardCharsets.UTF_8));
+                ins.setString(5, plugin.getPoolItems().typeKey(item.item));
+                ins.setInt(6, item.item.getAmount());
+                ins.setString(7, item.donorName == null ? "" : item.donorName);
+                ins.setString(8, reason);
+                ins.setLong(9, now);
+                ins.executeUpdate();
+            }
+        }
+        return out;
+    }
+
+    private String specialSummary(List<SpecialItem> items, Messages msg) {
+        StringBuilder sb = new StringBuilder();
+        int shown = Math.min(4, items.size());
+        for (int i = 0; i < shown; i++) {
+            if (i > 0) {
+                sb.append(msg.get("common.list_sep"));
+            }
+            sb.append(items.get(i).describe());
+        }
+        if (items.size() > shown) {
+            sb.append(msg.get("common.more_items", "count", items.size() - shown));
+        }
+        return sb.toString();
     }
 
     // ------------------------------------------------------------------ 奖池物品
@@ -1002,6 +1279,14 @@ public final class GroupService {
         if ("lottery_warp".equals(row.awardType)) {
             plugin.getGacha().dispatch("thaumcraft warp " + player.getName() + " set 0 ALL");
             player.sendMessage(msg.get("lottery.reward.warp_private"));
+            return;
+        }
+        if ("lottery_special_item".equals(row.awardType)) {
+            ItemStack item = decodeBlob(row.itemBlob);
+            if (item != null) {
+                plugin.getPoolItems().giveItem(player, item);
+                player.sendMessage(msg.get("lottery.award.special_item", "item", ItemText.describe(item)));
+            }
         }
     }
 
@@ -1525,6 +1810,7 @@ public final class GroupService {
                         }
                     }
                     final int roundNo = r.roundNo;
+                    final int specialThreshold = readSpecialThreshold(c, false);
                     List<Map.Entry<String, String>> entries = new ArrayList<Map.Entry<String, String>>();
                     try (PreparedStatement ps = c.prepareStatement("SELECT player_uuid, player_name FROM " + db.table("lottery_entries") + " WHERE group_id=? AND round_no=? ORDER BY entered_at ASC")) {
                         ps.setString(1, getGroupId());
@@ -1538,7 +1824,7 @@ public final class GroupService {
                     int joined = entries.size();
                     if (joined == 0) {
                         emitBroadcastIn(c, msg.get("lottery.draw.empty", "prefix", msg.get("gacha.prefix"),
-                                "round", roundNo, "threshold", plugin.getSettings().lotterySpecialThreshold));
+                                "round", roundNo, "threshold", specialThreshold));
                         try (PreparedStatement ps = c.prepareStatement("UPDATE " + db.table("lottery_rounds") + " SET status='drawn', result_summary='流局' WHERE group_id=? AND round_no=?")) {
                             ps.setString(1, getGroupId());
                             ps.setInt(2, roundNo);
@@ -1640,7 +1926,8 @@ public final class GroupService {
                         }
                     }
                     String chosenName = null;
-                    if (joined > plugin.getSettings().lotterySpecialThreshold) {
+                    List<SpecialItem> specialPrizes = new ArrayList<SpecialItem>();
+                    if (joined >= specialThreshold) {
                         Map.Entry<String, String> pick = entries.get(random.nextInt(entries.size()));
                         chosenName = pick.getValue();
                         try (PreparedStatement ins = c.prepareStatement("INSERT INTO " + db.table("awards")
@@ -1652,10 +1939,11 @@ public final class GroupService {
                             ins.setLong(5, now);
                             ins.executeUpdate();
                         }
+                        specialPrizes = consumeSpecialItems(c, pick.getKey(), pick.getValue(), msg.get("lottery.reason.special"), now);
                     }
                     List<String> lines = new ArrayList<String>();
                     lines.add(msg.get("lottery.draw.title", "prefix", msg.get("gacha.prefix")));
-                    lines.add(msg.get("lottery.draw.intro", "prefix", msg.get("gacha.prefix"), "joined", joined, "slots", slots));
+                    lines.add(msg.get("lottery.draw.intro", "prefix", msg.get("gacha.prefix"), "round", roundNo, "joined", joined, "slots", slots));
                     List<Map.Entry<String, List<DrawOutcome>>> ordered = new ArrayList<Map.Entry<String, List<DrawOutcome>>>(wins.entrySet());
                     Collections.sort(ordered, new Comparator<Map.Entry<String, List<DrawOutcome>>>() {
                         @Override
@@ -1679,9 +1967,13 @@ public final class GroupService {
                     }
                     if (chosenName != null) {
                         lines.add(msg.get("lottery.draw.warp", "prefix", msg.get("gacha.prefix"), "chosen", chosenName));
+                        if (!specialPrizes.isEmpty()) {
+                            lines.add(msg.get("lottery.draw.warp_prizes", "prefix", msg.get("gacha.prefix"),
+                                    "items", specialSummary(specialPrizes, msg)));
+                        }
                     } else {
                         lines.add(msg.get("lottery.draw.no_warp", "prefix", msg.get("gacha.prefix"), "joined", joined,
-                                "threshold", plugin.getSettings().lotterySpecialThreshold));
+                                "threshold", specialThreshold));
                     }
                     emitBroadcastIn(c, lines.toArray(new String[0]));
                     for (Map.Entry<String, List<DrawOutcome>> e : wins.entrySet()) {

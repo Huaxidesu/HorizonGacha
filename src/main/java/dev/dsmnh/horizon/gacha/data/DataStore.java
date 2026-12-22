@@ -152,7 +152,7 @@ public final class DataStore {
                 if (!encoded.isEmpty()) {
                     a.item = ItemCodec.decode(encoded);
                 }
-                if (a.prizeType.equals("item") && a.item == null) {
+                if ((a.prizeType.equals("item") || a.prizeType.equals("special_item")) && a.item == null) {
                     plugin.getLogger().warning("读取大乐透待发奖励 #" + a.id + " 失败：物品数据无法还原");
                     continue;
                 }
@@ -162,6 +162,32 @@ public final class DataStore {
                 }
             } catch (Exception ex) {
                 plugin.getLogger().warning("读取大乐透待发奖励失败，已跳过一条: " + ex);
+            }
+        }
+
+        data.lotterySpecialThreshold = y.getInt("special-prize.threshold", 0);
+        data.nextSpecialItemId = y.getLong("special-prize.next-id", 1L);
+        for (Map<?, ?> raw : y.getMapList("special-prize.items")) {
+            try {
+                SpecialItem s = new SpecialItem();
+                s.id = asLong(raw.get("id"), 0L);
+                s.donorId = asString(raw.get("donor-id"), "");
+                s.donorName = asString(raw.get("donor-name"), "");
+                s.createdAt = asLong(raw.get("created-at"), 0L);
+                String encoded = asString(raw.get("item"), "");
+                if (encoded.isEmpty()) {
+                    throw new IllegalArgumentException("缺少物品数据");
+                }
+                s.item = ItemCodec.decode(encoded);
+                if (s.item == null) {
+                    throw new IllegalArgumentException("物品数据无法还原");
+                }
+                data.specialItems.add(s);
+                if (s.id >= data.nextSpecialItemId) {
+                    data.nextSpecialItemId = s.id + 1L;
+                }
+            } catch (Exception ex) {
+                plugin.getLogger().warning("读取天选之人奖项物品失败，已跳过一条: " + ex);
             }
         }
     }
@@ -347,6 +373,24 @@ public final class DataStore {
             }
         }
         y.set("lottery-awards.list", awardList);
+
+        y.set("special-prize.threshold", data.lotterySpecialThreshold);
+        y.set("special-prize.next-id", data.nextSpecialItemId);
+        List<Map<String, Object>> specialList = new ArrayList<Map<String, Object>>();
+        for (SpecialItem s : data.specialItems) {
+            try {
+                Map<String, Object> m = new LinkedHashMap<String, Object>();
+                m.put("id", s.id);
+                m.put("donor-id", s.donorId);
+                m.put("donor-name", s.donorName);
+                m.put("created-at", s.createdAt);
+                m.put("item", ItemCodec.encode(s.item));
+                specialList.add(m);
+            } catch (Exception ex) {
+                plugin.getLogger().severe("天选之人奖项物品 #" + s.id + " 序列化失败: " + ex);
+            }
+        }
+        y.set("special-prize.items", specialList);
 
         try {
             if (!file.getParentFile().exists() && !file.getParentFile().mkdirs()) {

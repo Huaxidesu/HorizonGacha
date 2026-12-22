@@ -23,7 +23,7 @@ public final class GroupDatabase {
         T apply(Connection connection) throws Exception;
     }
 
-    public static final int SCHEMA_VERSION = 1;
+    public static final int SCHEMA_VERSION = 2;
 
     private final HorizonGachaPlugin plugin;
     private final String host;
@@ -244,6 +244,13 @@ public final class GroupDatabase {
                 + "id BIGINT AUTO_INCREMENT PRIMARY KEY, group_id VARCHAR(64) NOT NULL, event_type VARCHAR(32) NOT NULL, "
                 + "payload MEDIUMTEXT, origin_server VARCHAR(64), created_at BIGINT NOT NULL, "
                 + "KEY idx_events_group(group_id, id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        ddls.add("CREATE TABLE IF NOT EXISTS " + table("settings") + " ("
+                + "group_id VARCHAR(64) NOT NULL, setting_key VARCHAR(64) NOT NULL, setting_value VARCHAR(255) NOT NULL, "
+                + "updated_at BIGINT NOT NULL, PRIMARY KEY(group_id, setting_key)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        ddls.add("CREATE TABLE IF NOT EXISTS " + table("special_items") + " ("
+                + "id BIGINT AUTO_INCREMENT PRIMARY KEY, group_id VARCHAR(64) NOT NULL, donor_uuid CHAR(36) NOT NULL, "
+                + "donor_name VARCHAR(32), item_blob LONGBLOB, type_key CHAR(64), total_units INT DEFAULT 0, "
+                + "created_at BIGINT NOT NULL, KEY idx_special_group(group_id, id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         try (Connection c = borrow(); Statement st = c.createStatement()) {
             for (String ddl : ddls) {
                 st.executeUpdate(ddl);

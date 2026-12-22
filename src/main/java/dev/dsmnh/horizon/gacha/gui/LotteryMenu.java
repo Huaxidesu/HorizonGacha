@@ -7,6 +7,7 @@ import org.bukkit.Material;
 import org.bukkit.event.inventory.InventoryClickEvent;
 
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
+import dev.dsmnh.horizon.gacha.data.SpecialItem;
 import dev.dsmnh.horizon.gacha.model.BuffPool;
 import dev.dsmnh.horizon.gacha.util.Messages;
 import dev.dsmnh.horizon.gacha.util.TimeText;
@@ -89,9 +90,17 @@ public final class LotteryMenu extends BaseMenu {
         }
         put(22, Icons.make(Material.BOOK, 0, msg.get("lotmenu.list.name", "joined", joined), listLore));
 
-        int threshold = plugin.getSettings().lotterySpecialThreshold;
+        int threshold = plugin.getLottery().getSpecialThreshold();
+        List<SpecialItem> specialItems = plugin.getLottery().listSpecialItems();
+        String prizeSummary = specialPrizeSummary(msg, specialItems);
         put(24, Icons.make(Material.NETHER_STAR, 0, msg.get("lotmenu.special.name"),
-                msg.list("lotmenu.special.lore", "threshold", threshold, "joined", joined)));
+                msg.list("lotmenu.special.lore", "threshold", threshold, "joined", joined,
+                        "need", Math.max(0, threshold - joined), "count", specialItems.size(),
+                        "items", prizeSummary)));
+        if (plugin.getPoolItems().isAdmin(viewer)) {
+            put(16, Icons.make(Material.COMMAND_MINECART, 0, msg.get("lottery.admin.button.name"),
+                    msg.list("lottery.admin.button.lore", "threshold", threshold, "count", specialItems.size())));
+        }
         put(40, Icons.make(Material.GOLD_INGOT, 0, msg.get("lotmenu.rules.name"),
                 msg.list("lotmenu.rules.lore", "min", plugin.getSettings().lotteryMinSlots,
                         "per", plugin.getSettings().lotterySlotsPerEntry)));
@@ -107,6 +116,8 @@ public final class LotteryMenu extends BaseMenu {
         if (raw == 20) {
             plugin.getLottery().join(viewer);
             render();
+        } else if (raw == 16 && plugin.getPoolItems().isAdmin(viewer)) {
+            new SpecialPrizeMenu(plugin, viewer).open();
         } else if (raw == 42) {
             new PoolHubMenu(plugin, viewer).open();
         } else if (raw == 45) {
@@ -114,5 +125,23 @@ public final class LotteryMenu extends BaseMenu {
         } else if (raw == 53) {
             render();
         }
+    }
+
+    static String specialPrizeSummary(Messages msg, List<SpecialItem> items) {
+        if (items == null || items.isEmpty()) {
+            return msg.get("lotmenu.special.items.none");
+        }
+        StringBuilder sb = new StringBuilder();
+        int shown = Math.min(4, items.size());
+        for (int i = 0; i < shown; i++) {
+            if (i > 0) {
+                sb.append(msg.get("common.list_sep"));
+            }
+            sb.append(items.get(i).describe());
+        }
+        if (items.size() > shown) {
+            sb.append(msg.get("common.more_items", "count", items.size() - shown));
+        }
+        return sb.toString();
     }
 }

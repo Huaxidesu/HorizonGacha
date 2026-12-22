@@ -26,6 +26,9 @@ gacha:
     remind-last-seconds: 600
     min-slots: 10
     slots-per-entry: 2
+    # 天选之人最低参加人数的初始值（报名人数达到该值触发）。
+    # 管理员可在游戏内 /ck -> 超级大乐透 -> 天选之人设置 用按钮调整；
+    # 调整后的值保存在存档 / 群组数据库中，优先于此处。
     special-threshold: 30
 
 redpacket:
