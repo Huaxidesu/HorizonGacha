@@ -23,7 +23,7 @@ public final class GroupDatabase {
         T apply(Connection connection) throws Exception;
     }
 
-    public static final int SCHEMA_VERSION = 2;
+    public static final int SCHEMA_VERSION = 3;
 
     private final HorizonGachaPlugin plugin;
     private final String host;
@@ -208,6 +208,7 @@ public final class GroupDatabase {
                 + "donor_uuid CHAR(36) NOT NULL, donor_name VARCHAR(32), donor_server VARCHAR(64), tier VARCHAR(8), "
                 + "total_units INT DEFAULT 0, item_blob LONGBLOB, type_key CHAR(64), status VARCHAR(16) NOT NULL DEFAULT 'active', "
                 + "claimed_by_uuid CHAR(36), claimed_by_name VARCHAR(32), claimed_server VARCHAR(64), claimed_at BIGINT, claim_token CHAR(36), "
+                + "guaranteed TINYINT(1) NOT NULL DEFAULT 0, "
                 + "created_at BIGINT NOT NULL, "
                 + "KEY idx_pool_pick(group_id, channel, tier, status, id), "
                 + "KEY idx_pool_donor(group_id, donor_uuid, channel, status), "
@@ -265,6 +266,16 @@ public final class GroupDatabase {
                     int version = rs.getInt(1);
                     if (version > SCHEMA_VERSION) {
                         throw new SQLException("群组数据库结构版本 " + version + " 高于插件支持的版本 " + SCHEMA_VERSION);
+                    }
+                    if (version < 3) {
+                        // 2.3.4：投稿时可选择「本次大乐透开奖」必发，pool_items 增加 guaranteed 标记。
+                        try (Statement alter = c.createStatement()) {
+                            alter.executeUpdate("ALTER TABLE " + table("pool_items") + " ADD COLUMN guaranteed TINYINT(1) NOT NULL DEFAULT 0");
+                        } catch (SQLException ex) {
+                            if (ex.getErrorCode() != 1060) {
+                                throw ex;
+                            }
+                        }
                     }
                     if (version < SCHEMA_VERSION) {
                         try (PreparedStatement upd = c.prepareStatement("UPDATE " + table("schema") + " SET version=?")) {

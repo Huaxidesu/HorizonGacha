@@ -671,6 +671,7 @@ public final class GroupService {
             item.donorName = rs.getString("donor_name");
             item.tier = Tier.valueOf(rs.getString("tier"));
             item.createdAt = rs.getLong("created_at");
+            item.guaranteed = rs.getBoolean("guaranteed");
             byte[] blob = rs.getBytes("item_blob");
             if (blob == null) {
                 return null;
@@ -692,7 +693,7 @@ public final class GroupService {
                 @Override
                 public List<PoolItem> apply(Connection c) throws Exception {
                     List<PoolItem> out = new ArrayList<PoolItem>();
-                    try (PreparedStatement ps = c.prepareStatement("SELECT id,channel,donor_uuid,donor_name,tier,created_at,item_blob FROM " + db.table("pool_items") + " WHERE group_id=? AND status='active' ORDER BY id DESC")) {
+                    try (PreparedStatement ps = c.prepareStatement("SELECT id,channel,donor_uuid,donor_name,tier,created_at,item_blob,guaranteed FROM " + db.table("pool_items") + " WHERE group_id=? AND status='active' ORDER BY id DESC")) {
                         ps.setString(1, getGroupId());
                         try (ResultSet rs = ps.executeQuery()) {
                             while (rs.next()) {
@@ -721,7 +722,7 @@ public final class GroupService {
                 @Override
                 public List<PoolItem> apply(Connection c) throws Exception {
                     List<PoolItem> out = new ArrayList<PoolItem>();
-                    try (PreparedStatement ps = c.prepareStatement("SELECT id,channel,donor_uuid,donor_name,tier,created_at,item_blob FROM " + db.table("pool_items") + " WHERE group_id=? AND channel=? AND status='active' ORDER BY id DESC")) {
+                    try (PreparedStatement ps = c.prepareStatement("SELECT id,channel,donor_uuid,donor_name,tier,created_at,item_blob,guaranteed FROM " + db.table("pool_items") + " WHERE group_id=? AND channel=? AND status='active' ORDER BY id DESC")) {
                         ps.setString(1, getGroupId());
                         ps.setString(2, channel);
                         try (ResultSet rs = ps.executeQuery()) {
@@ -751,7 +752,7 @@ public final class GroupService {
                 @Override
                 public List<PoolItem> apply(Connection c) throws Exception {
                     List<PoolItem> out = new ArrayList<PoolItem>();
-                    try (PreparedStatement ps = c.prepareStatement("SELECT id,channel,donor_uuid,donor_name,tier,created_at,item_blob FROM " + db.table("pool_items") + " WHERE group_id=? AND donor_uuid=? AND status='active' ORDER BY id DESC")) {
+                    try (PreparedStatement ps = c.prepareStatement("SELECT id,channel,donor_uuid,donor_name,tier,created_at,item_blob,guaranteed FROM " + db.table("pool_items") + " WHERE group_id=? AND donor_uuid=? AND status='active' ORDER BY id DESC")) {
                         ps.setString(1, getGroupId());
                         ps.setString(2, donor.toString());
                         try (ResultSet rs = ps.executeQuery()) {
@@ -839,7 +840,7 @@ public final class GroupService {
                 @Override
                 public List<PoolItem> apply(Connection c) throws Exception {
                     List<PoolItem> out = new ArrayList<PoolItem>();
-                    try (PreparedStatement ps = c.prepareStatement("SELECT id,channel,donor_uuid,donor_name,tier,created_at,item_blob FROM " + db.table("pool_items") + " WHERE group_id=? AND channel=? AND tier=? AND status='active' ORDER BY id ASC")) {
+                    try (PreparedStatement ps = c.prepareStatement("SELECT id,channel,donor_uuid,donor_name,tier,created_at,item_blob,guaranteed FROM " + db.table("pool_items") + " WHERE group_id=? AND channel=? AND tier=? AND status='active' ORDER BY id ASC")) {
                         ps.setString(1, getGroupId());
                         ps.setString(2, channel);
                         ps.setString(3, tier.name());
@@ -896,7 +897,7 @@ public final class GroupService {
         }
     }
 
-    public List<PoolItem> submitPoolItem(final Player donor, final String channel, final Tier tier, final List<ItemStack> clean) {
+    public List<PoolItem> submitPoolItem(final Player donor, final String channel, final Tier tier, final List<ItemStack> clean, final boolean guaranteed) {
         if (!isActive()) {
             throw new IllegalStateException(plugin.getMessages().get("pool.error.db_unavailable"));
         }
@@ -940,7 +941,7 @@ public final class GroupService {
                         }
                     }
                     long now = System.currentTimeMillis();
-                    String insert = "INSERT INTO " + db.table("pool_items") + "(group_id,channel,donor_uuid,donor_name,donor_server,tier,total_units,item_blob,type_key,status,created_at) VALUES(?,?,?,?,?,?,?,?,?, 'active', ?)";
+                    String insert = "INSERT INTO " + db.table("pool_items") + "(group_id,channel,donor_uuid,donor_name,donor_server,tier,total_units,item_blob,type_key,status,guaranteed,created_at) VALUES(?,?,?,?,?,?,?,?,?, 'active', ?, ?)";
                     try (PreparedStatement ins = c.prepareStatement(insert, Statement.RETURN_GENERATED_KEYS)) {
                         for (ItemStack stack : clean) {
                             PoolItem item = new PoolItem();
@@ -949,6 +950,7 @@ public final class GroupService {
                             item.donorName = donor.getName();
                             item.tier = tier;
                             item.createdAt = now;
+                            item.guaranteed = guaranteed;
                             item.item = stack.clone();
                             String encoded = ItemCodec.encode(item.item);
                             byte[] blob = encoded.getBytes(StandardCharsets.UTF_8);
@@ -962,7 +964,8 @@ public final class GroupService {
                             ins.setInt(7, item.item.getAmount());
                             ins.setBytes(8, blob);
                             ins.setString(9, key);
-                            ins.setLong(10, now);
+                            ins.setBoolean(10, guaranteed);
+                            ins.setLong(11, now);
                             ins.executeUpdate();
                             try (ResultSet keys = ins.getGeneratedKeys()) {
                                 if (keys.next()) {
@@ -985,7 +988,8 @@ public final class GroupService {
                         names.append(msg.get("common.more_items", "count", created.size() - shown));
                     }
                     boolean lottery = PoolItemService.isLotteryChannel(channel);
-                    String text = msg.get(lottery ? "pool.broadcast.lottery" : "pool.broadcast.gacha",
+                    String broadcastKey = lottery ? (guaranteed ? "pool.broadcast.lottery_current" : "pool.broadcast.lottery") : "pool.broadcast.gacha";
+                    String text = msg.get(broadcastKey,
                             "player", donor.getName(), "channel", plugin.getPoolItems().channelLabel(channel),
                             "slots", created.size(), "tier", tier.getDisplay(), "items", names.toString());
                     String payload = ChatButtons.json(text, msg.get(lottery ? "button.join" : "button.draw"),
@@ -1004,7 +1008,7 @@ public final class GroupService {
     }
 
     private PoolItem readActiveForUpdate(Connection c, long id) throws Exception {
-        try (PreparedStatement ps = c.prepareStatement("SELECT id,channel,donor_uuid,donor_name,tier,created_at,item_blob,status FROM " + db.table("pool_items") + " WHERE group_id=? AND id=? FOR UPDATE")) {
+        try (PreparedStatement ps = c.prepareStatement("SELECT id,channel,donor_uuid,donor_name,tier,created_at,item_blob,status,guaranteed FROM " + db.table("pool_items") + " WHERE group_id=? AND id=? FOR UPDATE")) {
             ps.setString(1, getGroupId());
             ps.setLong(2, id);
             try (ResultSet rs = ps.executeQuery()) {
@@ -1775,6 +1779,36 @@ public final class GroupService {
         });
     }
 
+    private void insertClaimedItemAward(Connection c, PoolItem card, String who, String whoName, long now, Messages msg) throws Exception {
+        try (PreparedStatement upd = c.prepareStatement("UPDATE " + db.table("pool_items") + " SET status='claimed', claimed_by_uuid=?, claimed_by_name=?, claimed_server=?, claimed_at=?, claim_token=? WHERE group_id=? AND id=? AND status='active'")) {
+            upd.setString(1, who);
+            upd.setString(2, whoName);
+            upd.setString(3, getServerId());
+            upd.setLong(4, now);
+            upd.setString(5, UUID.randomUUID().toString());
+            upd.setString(6, getGroupId());
+            upd.setLong(7, card.id);
+            if (upd.executeUpdate() != 1) {
+                throw new SQLException("大乐透池投稿领取状态更新失败: id=" + card.id);
+            }
+        }
+        try (PreparedStatement ins = c.prepareStatement("INSERT INTO " + db.table("awards")
+                + "(group_id, award_type, player_uuid, player_name, item_blob, type_key, tier, total_units, extra, reason, status, created_at, source_id) VALUES(?, 'lottery_item', ?,?,?,?,?,?,?,?, 'pending', ?, ?)")) {
+            ins.setString(1, getGroupId());
+            ins.setString(2, who);
+            ins.setString(3, whoName);
+            ins.setBytes(4, ItemCodec.encode(card.item).getBytes(StandardCharsets.UTF_8));
+            ins.setString(5, plugin.getPoolItems().typeKey(card.item));
+            ins.setString(6, card.tier.name());
+            ins.setInt(7, card.item.getAmount());
+            ins.setString(8, card.donorName);
+            ins.setString(9, msg.get("lottery.reason.normal"));
+            ins.setLong(10, now);
+            ins.setLong(11, card.id);
+            ins.executeUpdate();
+        }
+    }
+
     private String outcomeText(DrawOutcome outcome) {
         Messages msg = plugin.getMessages();
         if (outcome.isCard()) {
@@ -1854,7 +1888,7 @@ public final class GroupService {
                         nameById.put(e.getKey(), e.getValue());
                     }
                     List<PoolItem> cardPool = new ArrayList<PoolItem>();
-                    try (PreparedStatement ps = c.prepareStatement("SELECT id,channel,donor_uuid,donor_name,tier,created_at,item_blob FROM " + db.table("pool_items") + " WHERE group_id=? AND channel='lottery' AND status='active' ORDER BY id FOR UPDATE")) {
+                    try (PreparedStatement ps = c.prepareStatement("SELECT id,channel,donor_uuid,donor_name,tier,created_at,item_blob,guaranteed FROM " + db.table("pool_items") + " WHERE group_id=? AND channel='lottery' AND status='active' ORDER BY id FOR UPDATE")) {
                         ps.setString(1, getGroupId());
                         try (ResultSet rs = ps.executeQuery()) {
                             while (rs.next()) {
@@ -1865,19 +1899,30 @@ public final class GroupService {
                             }
                         }
                     }
+                    List<PoolItem> normalPool = new ArrayList<PoolItem>();
+                    List<PoolItem> guaranteedPool = new ArrayList<PoolItem>();
+                    for (PoolItem card : cardPool) {
+                        if (card.guaranteed) {
+                            guaranteedPool.add(card);
+                        } else {
+                            normalPool.add(card);
+                        }
+                    }
+                    final int guaranteedCount = guaranteedPool.size();
                     Map<String, List<DrawOutcome>> wins = new LinkedHashMap<String, List<DrawOutcome>>();
+                    // 直接进奖池的投稿参与名额随机抽取；选择「本次大乐透开奖」的投稿全部额外发放。
                     for (Map.Entry<String, Integer> ce : counts.entrySet()) {
                         String who = ce.getKey();
                         List<DrawOutcome> picks = new ArrayList<DrawOutcome>();
                         wins.put(who, picks);
                         for (int i = 0; i < ce.getValue(); i++) {
                             DrawOutcome outcome;
-                            if (!cardPool.isEmpty()) {
-                                int idx = random.nextInt(hiPool.size() + cardPool.size());
+                            if (!normalPool.isEmpty()) {
+                                int idx = random.nextInt(hiPool.size() + normalPool.size());
                                 if (idx < hiPool.size()) {
                                     outcome = new DrawOutcome(hiPool.get(idx), null);
                                 } else {
-                                    PoolItem card = cardPool.remove(idx - hiPool.size());
+                                    PoolItem card = normalPool.remove(idx - hiPool.size());
                                     outcome = new DrawOutcome(null, card);
                                 }
                             } else {
@@ -1885,32 +1930,7 @@ public final class GroupService {
                             }
                             picks.add(outcome);
                             if (outcome.isCard()) {
-                                PoolItem card = outcome.card;
-                                try (PreparedStatement upd = c.prepareStatement("UPDATE " + db.table("pool_items") + " SET status='claimed', claimed_by_uuid=?, claimed_by_name=?, claimed_server=?, claimed_at=?, claim_token=? WHERE group_id=? AND id=? AND status='active'")) {
-                                    upd.setString(1, who);
-                                    upd.setString(2, nameById.get(who));
-                                    upd.setString(3, getServerId());
-                                    upd.setLong(4, now);
-                                    upd.setString(5, UUID.randomUUID().toString());
-                                    upd.setString(6, getGroupId());
-                                    upd.setLong(7, card.id);
-                                    upd.executeUpdate();
-                                }
-                                try (PreparedStatement ins = c.prepareStatement("INSERT INTO " + db.table("awards")
-                                        + "(group_id, award_type, player_uuid, player_name, item_blob, type_key, tier, total_units, extra, reason, status, created_at, source_id) VALUES(?, 'lottery_item', ?,?,?,?,?,?,?,?, 'pending', ?, ?)")) {
-                                    ins.setString(1, getGroupId());
-                                    ins.setString(2, who);
-                                    ins.setString(3, nameById.get(who));
-                                    ins.setBytes(4, ItemCodec.encode(card.item).getBytes(StandardCharsets.UTF_8));
-                                    ins.setString(5, plugin.getPoolItems().typeKey(card.item));
-                                    ins.setString(6, card.tier.name());
-                                    ins.setInt(7, card.item.getAmount());
-                                    ins.setString(8, card.donorName);
-                                    ins.setString(9, msg.get("lottery.reason.normal"));
-                                    ins.setLong(10, now);
-                                    ins.setLong(11, card.id);
-                                    ins.executeUpdate();
-                                }
+                                insertClaimedItemAward(c, outcome.card, who, nameById.get(who), now, msg);
                             } else {
                                 BuffPick pick = outcome.pick;
                                 try (PreparedStatement ins = c.prepareStatement("INSERT INTO " + db.table("awards")
@@ -1929,6 +1949,18 @@ public final class GroupService {
                                 }
                             }
                         }
+                    }
+                    for (PoolItem card : guaranteedPool) {
+                        Map.Entry<String, String> winner = entries.get(random.nextInt(entries.size()));
+                        String who = winner.getKey();
+                        String whoName = winner.getValue();
+                        List<DrawOutcome> picks = wins.get(who);
+                        if (picks == null) {
+                            picks = new ArrayList<DrawOutcome>();
+                            wins.put(who, picks);
+                        }
+                        picks.add(new DrawOutcome(null, card));
+                        insertClaimedItemAward(c, card, who, whoName, now, msg);
                     }
                     String chosenName = null;
                     List<SpecialItem> specialPrizes = new ArrayList<SpecialItem>();
@@ -1949,6 +1981,9 @@ public final class GroupService {
                     List<String> lines = new ArrayList<String>();
                     lines.add(msg.get("lottery.draw.title", "prefix", msg.get("gacha.prefix")));
                     lines.add(msg.get("lottery.draw.intro", "prefix", msg.get("gacha.prefix"), "round", roundNo, "joined", joined, "slots", slots));
+                    if (guaranteedCount > 0) {
+                        lines.add(msg.get("lottery.draw.guaranteed_line", "prefix", msg.get("gacha.prefix"), "items", guaranteedCount));
+                    }
                     List<Map.Entry<String, List<DrawOutcome>>> ordered = new ArrayList<Map.Entry<String, List<DrawOutcome>>>(wins.entrySet());
                     Collections.sort(ordered, new Comparator<Map.Entry<String, List<DrawOutcome>>>() {
                         @Override
@@ -2014,7 +2049,7 @@ public final class GroupService {
                     }
                     createNextRound(c, roundNo, r.startAt, now);
                     plugin.getLogger().info("群组大乐透第 " + roundNo + " 期开奖：" + joined + " 人报名，" + slots + " 个名额，"
-                            + wins.size() + " 人中奖（执行节点 " + getServerId() + "）");
+                            + guaranteedCount + " 格本次必发投稿奖励已全部发放，" + wins.size() + " 人中奖（执行节点 " + getServerId() + "）");
                     return true;
                 }
             });

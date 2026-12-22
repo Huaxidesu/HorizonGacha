@@ -383,7 +383,18 @@ public final class LotteryService {
             nameById.put(e.getKey(), e.getValue());
         }
 
+        // 直接进奖池的投稿参与名额随机抽取；选择「本次大乐透开奖」的投稿全部额外发放给报名者。
         List<PoolItem> cardPool = new ArrayList<PoolItem>(plugin.getPoolItems().byChannel(PoolItem.CHANNEL_LOTTERY));
+        List<PoolItem> normalPool = new ArrayList<PoolItem>();
+        List<PoolItem> guaranteedPool = new ArrayList<PoolItem>();
+        for (PoolItem card : cardPool) {
+            if (card.guaranteed) {
+                guaranteedPool.add(card);
+            } else {
+                normalPool.add(card);
+            }
+        }
+        int guaranteedCount = guaranteedPool.size();
         Map<String, List<DrawOutcome>> wins = new LinkedHashMap<String, List<DrawOutcome>>();
         long createdAt = System.currentTimeMillis();
         for (Map.Entry<String, Integer> ce : counts.entrySet()) {
@@ -392,12 +403,12 @@ public final class LotteryService {
             wins.put(who, picks);
             for (int i = 0; i < ce.getValue(); i++) {
                 DrawOutcome outcome;
-                if (!cardPool.isEmpty()) {
-                    int idx = random.nextInt(hiPool.size() + cardPool.size());
+                if (!normalPool.isEmpty()) {
+                    int idx = random.nextInt(hiPool.size() + normalPool.size());
                     if (idx < hiPool.size()) {
                         outcome = new DrawOutcome(hiPool.get(idx), null);
                     } else {
-                        PoolItem card = cardPool.remove(idx - hiPool.size());
+                        PoolItem card = normalPool.remove(idx - hiPool.size());
                         outcome = new DrawOutcome(null, card);
                     }
                 } else {
@@ -406,6 +417,18 @@ public final class LotteryService {
                 picks.add(outcome);
                 recordAward(who, nameById.get(who), roundNo, outcome, createdAt);
             }
+        }
+        for (PoolItem card : guaranteedPool) {
+            Map.Entry<String, String> winner = entries.get(random.nextInt(entries.size()));
+            String who = winner.getKey();
+            List<DrawOutcome> picks = wins.get(who);
+            if (picks == null) {
+                picks = new ArrayList<DrawOutcome>();
+                wins.put(who, picks);
+            }
+            DrawOutcome outcome = new DrawOutcome(null, card);
+            picks.add(outcome);
+            recordAward(who, winner.getValue(), roundNo, outcome, createdAt);
         }
 
         String chosen = null;
@@ -450,6 +473,9 @@ public final class LotteryService {
 
         say(msg.get("lottery.draw.title", "prefix", msg.get("gacha.prefix")));
         say(msg.get("lottery.draw.intro", "prefix", msg.get("gacha.prefix"), "round", roundNo, "joined", joined, "slots", slots));
+        if (guaranteedCount > 0) {
+            say(msg.get("lottery.draw.guaranteed_line", "prefix", msg.get("gacha.prefix"), "items", guaranteedCount));
+        }
 
         List<Map.Entry<String, List<DrawOutcome>>> ordered = new ArrayList<Map.Entry<String, List<DrawOutcome>>>(wins.entrySet());
         Collections.sort(ordered, new Comparator<Map.Entry<String, List<DrawOutcome>>>() {
@@ -497,7 +523,7 @@ public final class LotteryService {
         }
 
         plugin.getLogger().info("大乐透第 " + roundNo + " 期开奖：" + joined + " 人报名，" + slots + " 个名额，"
-                + wins.size() + " 人中奖");
+                + guaranteedCount + " 格本次必发投稿奖励已全部发放，" + wins.size() + " 人中奖");
         initRound(now, false);
         return true;
     }

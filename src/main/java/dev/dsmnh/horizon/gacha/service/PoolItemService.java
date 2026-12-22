@@ -259,9 +259,10 @@ public final class PoolItemService {
         return checkQuota(player, slots, types, content, plugin.getMessages().get("pool.channel.red"));
     }
 
-    /** 把编辑页中的每个非空格子生成一个独立奖池物品，共用一个档位。 */
-    public List<PoolItem> submit(Player donor, String channel, Tier tier, List<ItemStack> content) {
+    /** 把编辑页中的每个非空格子生成一个独立奖池物品，共用一个档位；guaranteed 仅对大乐透池有效。 */
+    public List<PoolItem> submit(Player donor, String channel, Tier tier, List<ItemStack> content, boolean guaranteed) {
         Messages msg = plugin.getMessages();
+        guaranteed = guaranteed && isLotteryChannel(channel);
         if (!PoolItem.CHANNEL_GACHA.equals(channel) && !PoolItem.CHANNEL_LOTTERY.equals(channel)) {
             throw new IllegalArgumentException(msg.get("pool.error.unknown_channel"));
         }
@@ -273,7 +274,7 @@ public final class PoolItemService {
             throw new IllegalArgumentException(msg.get("pool.error.empty"));
         }
         if (groupActive()) {
-            List<PoolItem> created = plugin.getGroup().submitPoolItem(donor, channel, tier, clean);
+            List<PoolItem> created = plugin.getGroup().submitPoolItem(donor, channel, tier, clean, guaranteed);
             plugin.getLogger().info("玩家 " + donor.getName() + " 向群组" + channelLabel(channel) + "投稿 "
                     + created.size() + " 格 " + tier.getLabel() + " 档物品");
             return created;
@@ -293,6 +294,7 @@ public final class PoolItemService {
             item.donorName = donor.getName();
             item.tier = tier;
             item.createdAt = now;
+            item.guaranteed = guaranteed;
             item.item = stack.clone();
             d.poolItems.add(item);
             created.add(item);
@@ -318,7 +320,9 @@ public final class PoolItemService {
             names.append(msg.get("common.more_items", "count", created.size() - shown));
         }
         boolean lottery = isLotteryChannel(channel);
-        String text = msg.get(lottery ? "pool.broadcast.lottery" : "pool.broadcast.gacha",
+        boolean guaranteed = lottery && !created.isEmpty() && created.get(0).guaranteed;
+        String broadcastKey = lottery ? (guaranteed ? "pool.broadcast.lottery_current" : "pool.broadcast.lottery") : "pool.broadcast.gacha";
+        String text = msg.get(broadcastKey,
                 "player", donor.getName(), "channel", channelLabel(channel), "slots", created.size(),
                 "tier", tier.getDisplay(), "items", names.toString());
         ChatButtons.broadcastWithButton(text, msg.get(lottery ? "button.join" : "button.draw"),
@@ -448,13 +452,29 @@ public final class PoolItemService {
             return 0.0D;
         }
         if (isLotteryChannel(item.channel)) {
+            if (item.guaranteed) {
+                return 1.0D;
+            }
             int builtin = BuffPool.highTierPool().size();
-            int cards = countChannel(PoolItem.CHANNEL_LOTTERY);
+            int cards = 0;
+            for (PoolItem other : byChannel(PoolItem.CHANNEL_LOTTERY)) {
+                if (!other.guaranteed) {
+                    cards++;
+                }
+            }
             return 1.0D / Math.max(1, builtin + cards);
         }
         int builtin = BuffPool.forTier(item.tier).size();
         int cards = countChannelTier(PoolItem.CHANNEL_GACHA, item.tier);
         return (item.tier.getWeight() / 100.0D) / Math.max(1, builtin + cards);
+    }
+
+    /** 列表与投稿成功提示使用的展示文本；必发投稿显示 100%（本期必定发放）。 */
+    public String chanceText(PoolItem item) {
+        if (item != null && isLotteryChannel(item.channel) && item.guaranteed) {
+            return plugin.getMessages().get("pool.chance.guaranteed");
+        }
+        return formatPercent(probability(item));
     }
 
     public static String formatPercent(double fraction) {

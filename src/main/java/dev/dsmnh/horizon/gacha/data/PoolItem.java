@@ -17,6 +17,8 @@ public final class PoolItem {
     public String donorName = "";
     public Tier tier = Tier.E;
     public long createdAt;
+    /** true 表示玩家投稿时选择「本次大乐透开奖」，本期开奖必定全部发放；false 为默认直接进奖池。 */
+    public boolean guaranteed;
     /** 完整 NBT 的整组物品。 */
     public ItemStack item;
 

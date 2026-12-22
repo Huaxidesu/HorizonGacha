@@ -200,6 +200,7 @@ public final class DataStore {
         item.donorName = asString(m.get("donor-name"), "");
         item.tier = Tier.valueOf(asString(m.get("tier"), "E"));
         item.createdAt = asLong(m.get("created-at"), 0L);
+        item.guaranteed = asBool(m.get("guaranteed"), false);
         String encoded = asString(m.get("item"), "");
         if (encoded.isEmpty()) {
             throw new IllegalArgumentException("缺少物品数据");
@@ -323,6 +324,7 @@ public final class DataStore {
             m.put("donor-name", item.donorName);
             m.put("tier", item.tier.name());
             m.put("created-at", item.createdAt);
+            m.put("guaranteed", item.guaranteed);
             m.put("total-units", item.totalUnits());
             try {
                 m.put("item", ItemCodec.encode(item.item));

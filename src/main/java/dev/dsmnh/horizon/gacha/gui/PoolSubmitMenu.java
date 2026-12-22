@@ -32,6 +32,8 @@ public final class PoolSubmitMenu extends BaseMenu {
 
     private final String channel;
     private Tier selectedTier;
+    /** 大乐透池专用：false 为默认直接进奖池，true 为本次大乐透开奖必定全部发放。 */
+    private boolean guaranteedForDraw;
     private boolean settled;
 
     public PoolSubmitMenu(HorizonGachaPlugin plugin, Player viewer, String channel) {
@@ -151,6 +153,12 @@ public final class PoolSubmitMenu extends BaseMenu {
         put(40, Icons.make(Material.REDSTONE_BLOCK, 0, msg.get("poolsubmit.cancel.name"), msg.list("poolsubmit.cancel.lore")));
         put(42, Icons.make(Material.ARROW, 0, msg.get("poolsubmit.back.name"), msg.list("poolsubmit.back.lore")));
         put(49, Icons.close(msg));
+        if (PoolItemService.isLotteryChannel(channel)) {
+            String modeKey = guaranteedForDraw ? "current" : "pool";
+            put(41, Icons.make(guaranteedForDraw ? Material.ENDER_CHEST : Material.CHEST, 0,
+                    msg.get("poolsubmit.drawmode.name", "mode", msg.get("poolsubmit.drawmode.mode." + modeKey)),
+                    msg.list("poolsubmit.drawmode.lore." + modeKey)));
+        }
         if (plugin.getPoolItems().isAdmin(viewer)) {
             put(43, Icons.make(Material.COMMAND_MINECART, 0, msg.get("lottery.admin.button.name"),
                     msg.list("poolsubmit.admin.button.lore")));
@@ -195,6 +203,11 @@ public final class PoolSubmitMenu extends BaseMenu {
             confirm(event);
         } else if (raw == 40) {
             cancelAndRefund(true);
+        } else if (raw == 41 && PoolItemService.isLotteryChannel(channel)) {
+            guaranteedForDraw = !guaranteedForDraw;
+            viewer.sendMessage(plugin.getMessages().get(guaranteedForDraw
+                    ? "poolsubmit.drawmode.chat.current" : "poolsubmit.drawmode.chat.pool"));
+            renderControls();
         } else if (raw == 42) {
             cancelAndRefund(true);
             new PoolHubMenu(plugin, viewer).open();
@@ -255,7 +268,7 @@ public final class PoolSubmitMenu extends BaseMenu {
         }
         List<PoolItem> created;
         try {
-            created = plugin.getPoolItems().submit(viewer, channel, selectedTier, content);
+            created = plugin.getPoolItems().submit(viewer, channel, selectedTier, content, guaranteedForDraw);
         } catch (IllegalArgumentException ex) {
             viewer.sendMessage(msg.get("poolsubmit.msg.failed_reason", "reason", ex.getMessage()));
             renderControls();
@@ -286,9 +299,11 @@ public final class PoolSubmitMenu extends BaseMenu {
         String quotaText = plugin.getPoolItems().isAdmin(viewer) ? msg.get("poolsubmit.success.quota_admin")
                 : msg.get("poolsubmit.success.quota", "used", plugin.getPoolItems().byChannelForDonor(viewer, channel).size(),
                         "max", plugin.getSettings().poolMaxItems);
-        viewer.sendMessage(msg.get("poolsubmit.success.msg", "channel", plugin.getPoolItems().channelLabel(channel),
+        boolean guaranteed = PoolItemService.isLotteryChannel(channel) && guaranteedForDraw;
+        viewer.sendMessage(msg.get(guaranteed ? "poolsubmit.success.current" : "poolsubmit.success.msg",
+                "channel", plugin.getPoolItems().channelLabel(channel),
                 "slots", created.size(), "tier", selectedTier.getDisplay(),
-                "chance", PoolItemService.formatPercent(plugin.getPoolItems().probability(created.get(0))),
+                "chance", plugin.getPoolItems().chanceText(created.get(0)),
                 "items", names.toString(), "quota", quotaText));
         new PoolListMenu(plugin, viewer, channel, 0).open();
     }

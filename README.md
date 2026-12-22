@@ -1,6 +1,6 @@
 # HorizonGacha
 
-适用于 GTNH 1.7.10（Bukkit / Crucible）的抽卡、超级大乐透、物品红包与奖池投稿插件，支持通过 MySQL 联动多个后端服务器的群组模式。当前版本 2.3.3。
+适用于 GTNH 1.7.10（Bukkit / Crucible）的抽卡、超级大乐透、物品红包与奖池投稿插件，支持通过 MySQL 联动多个后端服务器的群组模式。当前版本 2.3.4。
 
 ## 功能概览
 
@@ -18,8 +18,9 @@
 - 管理员在普通奖池投稿编辑页（`/ck` →「奖池投稿」→ 抽卡池或大乐透池）也可见「天选之人设置」按钮（槽位 43，仅管理员显示且需 `horizongacha.admin` 或 OP）：点击会把编辑区物品退回并进入天选之人设置界面。
 - 管理员确认存入天选之人奖项物品时，会在聊天栏全服公告存入的管理员、格数、物品、当前奖项总格数与触发人数；群组模式下通过跨服事件同步到同组所有后端公告。
 - 管理员在 `/ck` →「超级大乐透」中可见「天选之人设置」按钮：可把最多 27 格物品存入天选之人奖项，中奖时全部发给天选之人；可查看并取回已存入物品；可用 `-5`、`-1`、`+1`、`+5` 按钮调整最低参加人数（范围 1–10000，立即保存；单服保存到 `data.yml`，群组模式保存到 MySQL 并对全组生效）。
-- 奖池为高档内置 buff（35 条）与全部大乐透池玩家投稿，公屏公布前 3 名，明细私聊中奖者。
-- 大乐透奖池不按档位加权：每个投稿格子与每条内置 buff 等概率；抽中的投稿物品从奖池移除，不再参与后续名额。
+- 每次开奖：名额从 35 条高档内置 buff 与「直接进奖池」的投稿中等概率抽取发放；未被抽中的直接投稿留在奖池继续参与下一期。公屏公布前 3 名，明细私聊中奖者。
+- 玩家在大乐透投稿页可用槽位 41 的「奖励去向」按钮切换：默认「直接进奖池」参与随机抽取；切换为「本次大乐透开奖」后，该批投稿不占用名额，本期开奖时必定全部额外随机发放给报名者，不会留在奖池。
+- 大乐透池投稿不按档位加权；无论直接进奖池还是本次必发，每格投稿都是独立奖励。
 - 所有报名中奖者都有效，包括离线玩家：开奖时即为每位中奖者确定并保存奖励，在线者立即发放，离线者上线或打开 `/ck` 时自动补发（投稿物品整组保留 NBT，内置 buff、天选之人同样补发），并私聊该期中奖明细。
 - 管理员可用 `/ckadmin lottery start|draw` 控制。
 
@@ -40,7 +41,7 @@
 - 每个格子算一个独立奖池物品：一格放一组物品，抽中时算一次中奖并整组发放；多个格子就是多个独立奖品。
 - 抽卡池与大乐透池都接受全部七个档位（SSR / S / A / B / C / D / E）；大乐透池的档位只用于展示与归类，不影响中奖概率。
 - 抽卡时先按档位权重抽档（2% / 5% / 10% / 16% / 24% / 26% / 17%），再在该档的「内置 buff + 玩家投稿物品」中等概率抽取；投稿人可以抽到自己的物品。
-- 大乐透开奖时从 35 条高档内置 buff 与全部大乐透池投稿中等概率抽取；离线中奖同样消耗投稿物品并进入待发奖队列。
+- 大乐透开奖时名额从 35 条高档内置 buff 与直接进奖池的投稿中等概率抽取；选择本次大乐透开奖的投稿全部额外发放；离线中奖同样消耗投稿物品并进入待发奖队列。
 - 投稿没有有效期；物品完整保存 NBT，抽中后整组发给中奖者，背包满时掉落在旁边。
 - 投稿与中奖均全服播报，显示投稿人、档位、物品名称与数量；抽卡池 / 大乐透池投稿广播分别带可点击的 `[抽卡]` / `[参加]` 按钮，点击直接执行 `/抽卡` 或 `/参加`（群组模式下同组所有后端都会收到带按钮的广播）。
 - 只读奖池列表只显示占位图标，不放真实物品；点击条目只在聊天栏发送物品名称与数量，避免物品被取出。
@@ -94,7 +95,7 @@
 
 ## 安装
 
-1. 将构建得到的 `HorizonGacha-2.3.3.jar` 放入服务端 `plugins/` 目录。
+1. 将构建得到的 `HorizonGacha-2.3.4.jar` 放入服务端 `plugins/` 目录。
 2. 启动服务端；首次启动会从插件 jar 写出默认 `plugins/HorizonGacha/config.yml`、`data.yml`，以及 `messages/whale.yml` 与 `messages/neutral.yml` 两份文案文件。
 3. 给管理员授予 `horizongacha.admin`（默认 OP 拥有），普通玩家默认拥有 `horizongacha.use`。
 4. 默认配置不会自动开启定时抽卡：用 `/ckadmin target <玩家名|auto>` 设置目标，再用 `/ckadmin extend 15` 开场；`/ckadmin status` 复核。
@@ -144,7 +145,7 @@ group:
 - 表结构版本由 `hg_schema`（前缀可配置）记录；升级插件时不会删除已有数据。
 - 同一组的后端必须连接同一个数据库、使用相同的 `group-id` 与 `table-prefix`，并为每个后端配置不同的 `server-id`。
 - 群组数据库连接失败时插件会记录错误并暂停群组奖池、群组大乐透与跨服发奖，不会静默回退到本地 YAML 双写；`/ckadmin group status` 可查看连接、节点心跳与待发奖数量，`/ckadmin group reconnect` 可手动重连。
-- 数据表：`schema`、`nodes`、`presence`、`pool_items`、`quota_locks`、`player_daily`、`lottery_rounds`、`lottery_entries`、`lottery_results`、`awards`、`events`、`settings`、`special_items`（均带 `table-prefix`；2.3.0 表结构版本为 2，新增 `settings` 与 `special_items`）。
+- 数据表：`schema`、`nodes`、`presence`、`pool_items`、`quota_locks`、`player_daily`、`lottery_rounds`、`lottery_entries`、`lottery_results`、`awards`、`events`、`settings`、`special_items`（均带 `table-prefix`；2.3.0 表结构版本为 2，新增 `settings` 与 `special_items`；2.3.4 起结构版本为 3，`pool_items` 新增 `guaranteed` 列，启动时自动迁移，无需手工改表）。
 
 ## 数据与持久化
 
@@ -163,7 +164,7 @@ group:
 mvn -B -DskipTests package
 ```
 
-产物位于 `target/HorizonGacha-2.3.3.jar`。构建使用 `libs/bukkit-api-1.7.10.jar` 作为编译期 API，并使用 Maven Shade 将 MySQL Connector/J 打包进插件 jar。
+产物位于 `target/HorizonGacha-2.3.4.jar`。构建使用 `libs/bukkit-api-1.7.10.jar` 作为编译期 API，并使用 Maven Shade 将 MySQL Connector/J 打包进插件 jar。
 
 ## 概率说明
 

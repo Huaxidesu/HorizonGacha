@@ -1,5 +1,6 @@
 package dev.dsmnh.horizon.gacha.gui;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.bukkit.Material;
@@ -48,11 +49,14 @@ public final class MyPoolMenu extends BaseMenu {
                 break;
             }
             PoolItem card = all.get(idx);
-            put(LIST_START + i, Icons.make(Material.PAPER, 0, msg.get("mypool.item.name"),
-                    msg.list("mypool.item.lore", "channel", plugin.getPoolItems().channelLabel(card.channel),
-                            "tier", card.tier.getDisplay(), "count", card.totalUnits(),
-                            "chance", PoolItemService.formatPercent(plugin.getPoolItems().probability(card)),
-                            "time", TimeText.dateTime(card.createdAt))));
+            List<String> lore = new ArrayList<String>(msg.list("mypool.item.lore", "channel",
+                    plugin.getPoolItems().channelLabel(card.channel), "tier", card.tier.getDisplay(),
+                    "count", card.totalUnits(), "chance", plugin.getPoolItems().chanceText(card),
+                    "time", TimeText.dateTime(card.createdAt)));
+            if (card.guaranteed) {
+                lore.add(msg.get("pool.tag.guaranteed"));
+            }
+            put(LIST_START + i, Icons.make(Material.PAPER, 0, msg.get("mypool.item.name"), lore));
         }
         put(45, Icons.arrow(msg));
         put(48, page > 0 ? Icons.prev(msg) : Icons.prevDisabled(msg));
