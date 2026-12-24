@@ -33,6 +33,7 @@ import dev.dsmnh.horizon.gacha.service.GachaService;
 import dev.dsmnh.horizon.gacha.service.LotteryService;
 import dev.dsmnh.horizon.gacha.service.RedEnvelopeService;
 import dev.dsmnh.horizon.gacha.service.PoolItemService;
+import dev.dsmnh.horizon.gacha.util.BogoSortGuard;
 import dev.dsmnh.horizon.gacha.util.ItemCodec;
 import dev.dsmnh.horizon.gacha.util.Messages;
 
@@ -50,6 +51,7 @@ public final class HorizonGachaPlugin extends JavaPlugin {
     private GroupService group;
     private AfkTracker afkTracker;
     private Messages messages;
+    private BogoSortGuard sortGuard;
     private int taskId = -1;
 
     @Override
@@ -57,6 +59,7 @@ public final class HorizonGachaPlugin extends JavaPlugin {
         loadSettingsFromDisk();
         messages = new Messages(this);
         messages.load();
+        sortGuard = new BogoSortGuard(this);
         try {
             ItemCodec.init();
             ItemCodec.selfTest();
@@ -101,6 +104,9 @@ public final class HorizonGachaPlugin extends JavaPlugin {
                 tick();
             }
         }, 20L, 20L);
+        if (sortGuard != null) {
+            sortGuard.scheduleRewrap();
+        }
 
         getLogger().info("HorizonGacha 已启用：定时目标 " + data.target + "，内置抽卡池 "
                 + BuffPool.all().size() + " 条，" + gacha.leftText() + (group.isActive() ? "，群组模式已连接" : ""));
@@ -208,6 +214,9 @@ public final class HorizonGachaPlugin extends JavaPlugin {
             getServer().getScheduler().cancelTask(taskId);
             taskId = -1;
         }
+        if (sortGuard != null) {
+            sortGuard.shutdown();
+        }
         // 关服/重载时不能把玩家编辑中的红包物品弄丢
         for (Player player : Bukkit.getOnlinePlayers()) {
             try {
@@ -233,6 +242,10 @@ public final class HorizonGachaPlugin extends JavaPlugin {
             group.stop();
         }
         getLogger().info("HorizonGacha 已停用，数据已保存");
+    }
+
+    public BogoSortGuard getSortGuard() {
+        return sortGuard;
     }
 
     /** /ckadmin reload：只重读配置，不重载 data.yml。 */

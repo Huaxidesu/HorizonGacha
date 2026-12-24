@@ -13,6 +13,7 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
+import dev.dsmnh.horizon.gacha.util.BogoSortGuard;
 
 /** 54 格箱子菜单基类：默认吞掉所有点击并交给子类处理。 */
 public abstract class BaseMenu implements InventoryHolder {
@@ -27,6 +28,10 @@ public abstract class BaseMenu implements InventoryHolder {
         this.plugin = plugin;
         this.viewer = viewer;
         this.inventory = Bukkit.createInventory(this, SIZE, title);
+        BogoSortGuard guard = plugin.getSortGuard();
+        if (guard != null) {
+            guard.protect(this.inventory);
+        }
     }
 
     @Override
