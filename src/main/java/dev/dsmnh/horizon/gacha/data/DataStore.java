@@ -190,6 +190,42 @@ public final class DataStore {
                 plugin.getLogger().warning("读取天选之人奖项物品失败，已跳过一条: " + ex);
             }
         }
+
+        data.nextGiftId = y.getLong("gift-packets.next-id", 1L);
+        for (Map<?, ?> raw : y.getMapList("gift-packets.list")) {
+            try {
+                GiftPacket g = new GiftPacket();
+                g.id = asLong(raw.get("id"), 0L);
+                g.senderId = asString(raw.get("sender-id"), "");
+                g.senderName = asString(raw.get("sender-name"), "");
+                g.senderServer = asString(raw.get("sender-server"), "");
+                g.targetId = asString(raw.get("target-id"), "");
+                g.targetName = asString(raw.get("target-name"), "");
+                g.createdAt = asLong(raw.get("created-at"), 0L);
+                g.totalStacks = (int) asLong(raw.get("total-stacks"), 0L);
+                g.totalUnits = (int) asLong(raw.get("total-units"), 0L);
+                g.summary = asString(raw.get("summary"), "");
+                g.status = asString(raw.get("status"), GiftPacket.STATUS_PENDING);
+                g.deliveredAt = asLong(raw.get("delivered-at"), 0L);
+                g.deliveredBy = asString(raw.get("delivered-by"), "");
+                Object rawItems = raw.get("items");
+                if (rawItems instanceof List) {
+                    for (Object o : (List<?>) rawItems) {
+                        String enc = String.valueOf(o);
+                        ItemStack stack = ItemCodec.decode(enc);
+                        if (stack != null) {
+                            g.items.add(stack);
+                        }
+                    }
+                }
+                data.gifts.add(g);
+                if (g.id >= data.nextGiftId) {
+                    data.nextGiftId = g.id + 1L;
+                }
+            } catch (Exception ex) {
+                plugin.getLogger().warning("读取指定红包记录失败，已跳过一条: " + ex);
+            }
+        }
     }
 
     private PoolItem loadPoolItem(Map<?, ?> m) throws Exception {
@@ -393,6 +429,40 @@ public final class DataStore {
             }
         }
         y.set("special-prize.items", specialList);
+
+        y.set("gift-packets.next-id", data.nextGiftId);
+        List<Map<String, Object>> giftList = new ArrayList<Map<String, Object>>();
+        for (GiftPacket g : data.gifts) {
+            try {
+                Map<String, Object> m = new LinkedHashMap<String, Object>();
+                m.put("id", g.id);
+                m.put("sender-id", g.senderId);
+                m.put("sender-name", g.senderName);
+                m.put("sender-server", g.senderServer);
+                m.put("target-id", g.targetId);
+                m.put("target-name", g.targetName);
+                m.put("created-at", g.createdAt);
+                m.put("total-stacks", g.totalStacks);
+                m.put("total-units", g.totalUnits);
+                m.put("summary", g.summary);
+                m.put("status", g.status);
+                m.put("delivered-at", g.deliveredAt);
+                m.put("delivered-by", g.deliveredBy);
+                List<String> encoded = new ArrayList<String>();
+                if (g.isPending() && g.items != null) {
+                    for (ItemStack stack : g.items) {
+                        if (stack != null) {
+                            encoded.add(ItemCodec.encode(stack));
+                        }
+                    }
+                }
+                m.put("items", encoded);
+                giftList.add(m);
+            } catch (Exception ex) {
+                plugin.getLogger().severe("指定红包 #" + g.id + " 序列化失败: " + ex);
+            }
+        }
+        y.set("gift-packets.list", giftList);
 
         try {
             if (!file.getParentFile().exists() && !file.getParentFile().mkdirs()) {

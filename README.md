@@ -1,6 +1,6 @@
 # HorizonGacha
 
-适用于 GTNH 1.7.10（Bukkit / Crucible）的抽卡、超级大乐透、物品红包与奖池投稿插件，支持通过 MySQL 联动多个后端服务器的群组模式。当前版本 2.3.6。
+适用于 GTNH 1.7.10（Bukkit / Crucible）的抽卡、超级大乐透、物品红包与奖池投稿插件，支持通过 MySQL 联动多个后端服务器的群组模式。当前版本 2.4.0。
 
 ## 功能概览
 
@@ -23,6 +23,13 @@
 - 大乐透每格投稿都是独立奖励；直接进奖池的投稿按所选档位的正常概率计算命中率，本次必发投稿 100% 发放。
 - 所有报名中奖者都有效，包括离线玩家：开奖时即为每位中奖者确定并保存奖励，在线者立即发放，离线者上线或打开 `/ck` 时自动补发（投稿物品整组保留 NBT，内置 buff、天选之人同样补发），并私聊该期中奖明细。
 - 管理员可用 `/ckadmin lottery start|draw` 控制。
+
+### 指定红包（定向发送物品）
+- 把物品定向发给一名指定玩家，不会进入公共抢红包大厅；支持同组跨服在线到账与离线补发。
+- 直接指令：手持物品输入 `/送红包 <玩家名>` 发送主手整组物品；`/定向红包 <玩家名>` 打开预设收件人的编辑界面；ASCII 兼容 `/gift <玩家名>` 与 `/sendgift <玩家名>`。
+- GUI：`/ck` →「定向红包」→ 选择同组在线收件人 → 放入最多 27 格物品 → 确认发送；离线或任意玩家可用 `/定向红包 <玩家名>`。
+- 无参数输入 `/送红包` 或 `/定向红包`、GUI 帮助书、`/ck` 指令帮助与玩法说明均提供手动输入指引。
+- 取消、关闭或退出会退回编辑区物品；群组模式使用数据库结构版本 4 的 `gifts` 表保存待发记录，收件人上线自动补发，重登或换后端不重复；离线记录不会过期。
 
 ### 物品红包
 - 输入 `/ck`（别名 `/hb`、`/redpacket`、`/redbag`、`/hongbao`、`/红包`）打开主菜单。
@@ -96,7 +103,7 @@
 
 ## 安装
 
-1. 将构建得到的 `HorizonGacha-2.3.6.jar` 放入服务端 `plugins/` 目录。
+1. 将构建得到的 `HorizonGacha-2.4.0.jar` 放入服务端 `plugins/` 目录。
 2. 启动服务端；首次启动会从插件 jar 写出默认 `plugins/HorizonGacha/config.yml`、`data.yml`，以及 `messages/whale.yml` 与 `messages/neutral.yml` 两份文案文件。
 3. 给管理员授予 `horizongacha.admin`（默认 OP 拥有），普通玩家默认拥有 `horizongacha.use`。
 4. 默认配置不会自动开启定时抽卡：用 `/ckadmin target <玩家名|auto>` 设置目标，再用 `/ckadmin extend 15` 开场；`/ckadmin status` 复核。
@@ -165,7 +172,7 @@ group:
 mvn -B -DskipTests package
 ```
 
-产物位于 `target/HorizonGacha-2.3.6.jar`。构建使用 `libs/bukkit-api-1.7.10.jar` 作为编译期 API，并使用 Maven Shade 将 MySQL Connector/J 打包进插件 jar。
+产物位于 `target/HorizonGacha-2.4.0.jar`。构建使用 `libs/bukkit-api-1.7.10.jar` 作为编译期 API，并使用 Maven Shade 将 MySQL Connector/J 打包进插件 jar。
 
 ## 概率说明
 

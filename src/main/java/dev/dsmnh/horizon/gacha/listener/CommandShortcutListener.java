@@ -32,11 +32,15 @@ public final class CommandShortcutListener implements Listener {
         final boolean draw = "抽卡".equals(body);
         final boolean join = "参加".equals(body);
         final boolean grab = "抢红包".equals(body);
-        if (!draw && !join && !grab) {
+        final boolean sendRed = "送红包".equals(body) || body.startsWith("送红包 ");
+        final boolean openRed = "定向红包".equals(body) || body.startsWith("定向红包 ");
+        if (!draw && !join && !grab && !sendRed && !openRed) {
             return;
         }
         event.setCancelled(true);
         final Player player = event.getPlayer();
+        final String[] parts = body.split("\\s+");
+        final String targetArg = parts.length >= 2 ? parts[1] : "";
         Bukkit.getScheduler().runTask(plugin, new Runnable() {
             @Override
             public void run() {
@@ -48,8 +52,26 @@ public final class CommandShortcutListener implements Listener {
                         plugin.getGacha().selfDraw(player);
                     } else if (join) {
                         plugin.getLottery().join(player);
-                    } else {
+                    } else if (grab) {
                         plugin.getRedEnvelopes().claimAny(player);
+                    } else if (sendRed) {
+                        if (targetArg.isEmpty() || "help".equalsIgnoreCase(targetArg)) {
+                            plugin.getGift().sendGuide(player);
+                        } else {
+                            plugin.getGift().sendHeld(player, targetArg);
+                        }
+                    } else if (openRed) {
+                        if (targetArg.isEmpty() || "help".equalsIgnoreCase(targetArg)) {
+                            plugin.getGift().sendGuide(player);
+                        } else {
+                            dev.dsmnh.horizon.gacha.service.GiftService.Recipient target = plugin.getGift().resolveTarget(player, targetArg);
+                            if (target == null) {
+                                player.sendMessage(plugin.getMessages().get("gift.target_unknown", "target", targetArg));
+                                player.sendMessage(plugin.getMessages().get("gift.hint_guide"));
+                            } else {
+                                new dev.dsmnh.horizon.gacha.gui.GiftEditMenu(plugin, player, target).open();
+                            }
+                        }
                     }
                 } catch (Throwable t) {
                     plugin.getLogger().warning("处理指令快捷方式失败: " + t);

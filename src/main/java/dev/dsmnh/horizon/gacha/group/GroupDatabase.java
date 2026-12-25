@@ -23,7 +23,7 @@ public final class GroupDatabase {
         T apply(Connection connection) throws Exception;
     }
 
-    public static final int SCHEMA_VERSION = 3;
+    public static final int SCHEMA_VERSION = 4;
 
     private final HorizonGachaPlugin plugin;
     private final String host;
@@ -252,6 +252,15 @@ public final class GroupDatabase {
                 + "id BIGINT AUTO_INCREMENT PRIMARY KEY, group_id VARCHAR(64) NOT NULL, donor_uuid CHAR(36) NOT NULL, "
                 + "donor_name VARCHAR(32), item_blob LONGBLOB, type_key CHAR(64), total_units INT DEFAULT 0, "
                 + "created_at BIGINT NOT NULL, KEY idx_special_group(group_id, id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        ddls.add("CREATE TABLE IF NOT EXISTS " + table("known_players") + " ("
+                + "group_id VARCHAR(64) NOT NULL, player_uuid CHAR(36) NOT NULL, player_name VARCHAR(32), last_seen BIGINT, server_id VARCHAR(64), "
+                + "PRIMARY KEY(group_id, player_uuid), KEY idx_known_name(group_id, player_name)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        ddls.add("CREATE TABLE IF NOT EXISTS " + table("gifts") + " ("
+                + "id BIGINT AUTO_INCREMENT PRIMARY KEY, group_id VARCHAR(64) NOT NULL, sender_uuid CHAR(36) NOT NULL, "
+                + "sender_name VARCHAR(32), sender_server VARCHAR(64), target_uuid CHAR(36) NOT NULL, target_name VARCHAR(32), "
+                + "items MEDIUMTEXT, total_stacks INT NOT NULL DEFAULT 0, total_units INT NOT NULL DEFAULT 0, summary VARCHAR(512), "
+                + "status VARCHAR(16) NOT NULL DEFAULT 'pending', created_at BIGINT NOT NULL, delivered_at BIGINT, delivered_by VARCHAR(64), "
+                + "KEY idx_gifts_pending(group_id, status, target_uuid), KEY idx_gifts_created(group_id, created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         try (Connection c = borrow(); Statement st = c.createStatement()) {
             for (String ddl : ddls) {
                 st.executeUpdate(ddl);

@@ -49,6 +49,7 @@ public final class HubMenu extends BaseMenu {
         }
         drawLore.add(msg.get("hub.draw.lore.tip"));
         put(29, Icons.make(Material.NETHER_STAR, 0, msg.get("hub.draw.name"), drawLore));
+        put(30, Icons.make(Material.NAME_TAG, 0, msg.get("hub.gift.name"), msg.list("hub.gift.lore")));
 
         long now = System.currentTimeMillis();
         int roundNo = plugin.getLottery().currentRoundNo();
@@ -94,6 +95,8 @@ public final class HubMenu extends BaseMenu {
         } else if (raw == 29) {
             plugin.getGacha().selfDraw(viewer);
             render();
+        } else if (raw == 30) {
+            new GiftSelectMenu(plugin, viewer, 0).open();
         } else if (raw == 31) {
             new LotteryMenu(plugin, viewer).open();
         } else if (raw == 33) {

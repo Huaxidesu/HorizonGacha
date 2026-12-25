@@ -32,6 +32,10 @@ public final class GameData {
     public long nextEnvelopeId = 1L;
     public List<RedEnvelope> envelopes = new ArrayList<RedEnvelope>();
 
+    // ------------------------------------------------ 指定红包（定向发送物品）
+    public long nextGiftId = 1L;
+    public List<GiftPacket> gifts = new ArrayList<GiftPacket>();
+
     // ------------------------------------------------ 奖池投稿
     public long nextPoolItemId = 1L;
     public List<PoolItem> poolItems = new ArrayList<PoolItem>();

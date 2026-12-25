@@ -41,6 +41,16 @@ redpacket:
   broadcast-create: true
   broadcast-claim: true
 
+gift:
+  # 指定红包（把物品定向发给某名玩家）
+  enabled: true
+  # GUI 单次最多发送的物品格数（指令直发固定发送主手整组）
+  max-stacks: 27
+  # 两次发送之间的最短间隔秒数，0 为不限
+  cooldown-seconds: 3
+  # 单服 data.yml 保留的已送达记录条数
+  history-keep: 50
+
 messages:
   # 文案风格：whale = 鲸鱼娘文案（默认）；neutral = 中性说明文案。
   # 插件会把 messages/whale.yml 与 messages/neutral.yml 写到数据目录，可直接编辑；

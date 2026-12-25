@@ -104,6 +104,10 @@ public final class GroupService {
         return connected;
     }
 
+    public GroupDatabase getDatabase() {
+        return db;
+    }
+
     public String getGroupId() {
         return plugin.getSettings().groupId;
     }
@@ -249,6 +253,17 @@ public final class GroupService {
                 ins.addBatch();
             }
             ins.executeBatch();
+        }
+        try (PreparedStatement known = c.prepareStatement("INSERT INTO " + db.table("known_players") + " (group_id, player_uuid, player_name, last_seen, server_id) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE player_name=VALUES(player_name), last_seen=VALUES(last_seen), server_id=VALUES(server_id)")) {
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                known.setString(1, getGroupId());
+                known.setString(2, p.getUniqueId().toString());
+                known.setString(3, p.getName());
+                known.setLong(4, now);
+                known.setString(5, getServerId());
+                known.addBatch();
+            }
+            known.executeBatch();
         }
     }
 

@@ -29,6 +29,10 @@ public final class GachaSettings {
     public final boolean redBroadcastClaim;
     public final int poolMaxItems;
     public final int poolMaxTypes;
+    public final boolean giftEnabled;
+    public final int giftMaxStacks;
+    public final int giftCooldownSeconds;
+    public final int giftHistoryKeep;
 
     public final boolean groupEnabled;
     public final String groupId;
@@ -71,6 +75,10 @@ public final class GachaSettings {
 
         poolMaxItems = positive(c.getInt("pool-items.max-items-per-player", 2048), 2048);
         poolMaxTypes = positive(c.getInt("pool-items.max-types-per-player", 64), 64);
+        giftEnabled = c.getBoolean("gift.enabled", true);
+        giftMaxStacks = Math.max(1, Math.min(27, c.getInt("gift.max-stacks", 27)));
+        giftCooldownSeconds = Math.max(0, c.getInt("gift.cooldown-seconds", 3));
+        giftHistoryKeep = Math.max(0, c.getInt("gift.history-keep", 50));
 
         groupEnabled = c.getBoolean("group.enabled", false);
         String gid = c.getString("group.group-id", "main");

@@ -32,6 +32,7 @@ import dev.dsmnh.horizon.gacha.service.BoardService;
 import dev.dsmnh.horizon.gacha.service.GachaService;
 import dev.dsmnh.horizon.gacha.service.LotteryService;
 import dev.dsmnh.horizon.gacha.service.RedEnvelopeService;
+import dev.dsmnh.horizon.gacha.service.GiftService;
 import dev.dsmnh.horizon.gacha.service.PoolItemService;
 import dev.dsmnh.horizon.gacha.util.BogoSortGuard;
 import dev.dsmnh.horizon.gacha.util.ItemCodec;
@@ -48,6 +49,7 @@ public final class HorizonGachaPlugin extends JavaPlugin {
     private BoardService board;
     private RedEnvelopeService redEnvelopes;
     private PoolItemService poolItems;
+    private GiftService gift;
     private GroupService group;
     private AfkTracker afkTracker;
     private Messages messages;
@@ -77,6 +79,7 @@ public final class HorizonGachaPlugin extends JavaPlugin {
         lottery = new LotteryService(this);
         redEnvelopes = new RedEnvelopeService(this);
         poolItems = new PoolItemService(this);
+        gift = new GiftService(this);
         group = new GroupService(this);
         group.start();
         afkTracker = new AfkTracker(this);
@@ -91,6 +94,12 @@ public final class HorizonGachaPlugin extends JavaPlugin {
         }
         if (getCommand("ckadmin") != null) {
             getCommand("ckadmin").setExecutor(new BuffCommand(this));
+        }
+        if (getCommand("gift") != null) {
+            getCommand("gift").setExecutor(new dev.dsmnh.horizon.gacha.command.GiftCommand(this));
+        }
+        if (getCommand("sendgift") != null) {
+            getCommand("sendgift").setExecutor(new dev.dsmnh.horizon.gacha.command.GiftCommand(this));
         }
 
         getServer().getPluginManager().registerEvents(new GuiListener(), this);
@@ -206,6 +215,11 @@ public final class HorizonGachaPlugin extends JavaPlugin {
         } catch (Throwable t) {
             getLogger().warning("红包巡检失败: " + t);
         }
+        try {
+            gift.tick(now);
+        } catch (Throwable t) {
+            getLogger().warning("指定红包巡检失败: " + t);
+        }
     }
 
     @Override
@@ -230,6 +244,9 @@ public final class HorizonGachaPlugin extends JavaPlugin {
                 }
                 if (top != null && top.getHolder() instanceof SpecialPrizeMenu) {
                     ((SpecialPrizeMenu) top.getHolder()).forceRefund(true);
+                }
+                if (top != null && top.getHolder() instanceof dev.dsmnh.horizon.gacha.gui.GiftEditMenu) {
+                    ((dev.dsmnh.horizon.gacha.gui.GiftEditMenu) top.getHolder()).forceRefund(true);
                 }
             } catch (Throwable t) {
                 getLogger().warning("关闭塞红包界面失败: " + t);
@@ -291,6 +308,10 @@ public final class HorizonGachaPlugin extends JavaPlugin {
 
     public PoolItemService getPoolItems() {
         return poolItems;
+    }
+
+    public GiftService getGift() {
+        return gift;
     }
 
     public GroupService getGroup() {

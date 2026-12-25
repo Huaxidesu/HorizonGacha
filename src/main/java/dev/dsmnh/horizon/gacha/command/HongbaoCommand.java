@@ -28,6 +28,9 @@ public final class HongbaoCommand implements CommandExecutor {
             plugin.getRedEnvelopes().deliverPendingRefunds(player);
             plugin.getPoolItems().deliverPending(player);
             plugin.getLottery().deliverPendingAwards(player);
+            if (plugin.getGift() != null) {
+                plugin.getGift().deliverPending(player);
+            }
         } catch (Throwable t) {
             plugin.getLogger().warning("打开菜单时退回待退物品失败: " + t);
         }

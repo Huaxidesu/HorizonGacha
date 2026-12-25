@@ -30,6 +30,9 @@ public final class PlayerListener implements Listener {
             plugin.getRedEnvelopes().deliverPendingRefunds(player);
             plugin.getPoolItems().deliverPending(player);
             plugin.getLottery().deliverPendingAwards(player);
+            if (plugin.getGift() != null) {
+                plugin.getGift().deliverPending(player);
+            }
             if (plugin.getGroup() != null) {
                 plugin.getGroup().heartbeatNow();
             }
@@ -64,6 +67,9 @@ public final class PlayerListener implements Listener {
             }
             if (top != null && top.getHolder() instanceof SpecialPrizeMenu) {
                 ((SpecialPrizeMenu) top.getHolder()).forceRefund(false);
+            }
+            if (top != null && top.getHolder() instanceof dev.dsmnh.horizon.gacha.gui.GiftEditMenu) {
+                ((dev.dsmnh.horizon.gacha.gui.GiftEditMenu) top.getHolder()).forceRefund(false);
             }
         } catch (Throwable t) {
             plugin.getLogger().warning("退出退回塞红包物品失败: " + t);

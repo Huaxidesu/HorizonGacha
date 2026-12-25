@@ -9,6 +9,16 @@ commands:
     aliases: [ck, hb, redpacket, redbag, 红包]
     usage: /<command>
     permission: horizongacha.use
+  gift:
+    description: 把主手物品发送给指定玩家（/gift <玩家名>）
+    aliases: [songhongbao]
+    usage: /<command> <玩家名>
+    permission: horizongacha.use
+  sendgift:
+    description: 打开指定红包编辑界面（/sendgift <玩家名>）
+    aliases: [dingxianghongbao, giftgui]
+    usage: /<command> <玩家名>
+    permission: horizongacha.use
   ckadmin:
     description: 管理定时抽卡、大乐透与奖池投稿
     aliases: []
