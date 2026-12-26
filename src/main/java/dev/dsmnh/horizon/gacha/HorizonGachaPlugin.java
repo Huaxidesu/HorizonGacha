@@ -30,6 +30,7 @@ import dev.dsmnh.horizon.gacha.listener.PlayerListener;
 import dev.dsmnh.horizon.gacha.model.BuffPool;
 import dev.dsmnh.horizon.gacha.service.BoardService;
 import dev.dsmnh.horizon.gacha.service.GachaService;
+import dev.dsmnh.horizon.gacha.service.LoginDeliveryGate;
 import dev.dsmnh.horizon.gacha.service.LotteryService;
 import dev.dsmnh.horizon.gacha.service.RedEnvelopeService;
 import dev.dsmnh.horizon.gacha.service.GiftService;
@@ -54,7 +55,27 @@ public final class HorizonGachaPlugin extends JavaPlugin {
     private AfkTracker afkTracker;
     private Messages messages;
     private BogoSortGuard sortGuard;
+    private final LoginDeliveryGate loginDeliveryGate = new LoginDeliveryGate();
     private int taskId = -1;
+
+    /** 登记一次新登录；等待窗口内所有离线待发奖励保持待发，不提前写入会被同步覆盖的背包。 */
+    public void beginLoginDelivery(Player player) {
+        if (player != null) {
+            loginDeliveryGate.beginLogin(player.getUniqueId(), System.nanoTime());
+        }
+    }
+
+    /** 玩家退出时清除登录窗口，避免旧会话的延迟任务影响后续会话。 */
+    public void endLoginDelivery(Player player) {
+        if (player != null) {
+            loginDeliveryGate.endSession(player.getUniqueId());
+        }
+    }
+
+    /** 当前是否已过登录后的背包同步等待期；尚未登记的在线玩家视为已就绪。 */
+    public boolean isPendingDeliveryReady(Player player) {
+        return player != null && loginDeliveryGate.isReady(player.getUniqueId(), System.nanoTime());
+    }
 
     @Override
     public void onEnable() {

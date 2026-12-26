@@ -1171,7 +1171,7 @@ public final class GroupService {
     // ------------------------------------------------------------------ 发奖队列
 
     public void deliverPendingAwards(Player player) {
-        if (!isActive() || player == null || !player.isOnline()) {
+        if (!isActive() || player == null || !player.isOnline() || !plugin.isPendingDeliveryReady(player)) {
             return;
         }
         try {
@@ -1250,6 +1250,9 @@ public final class GroupService {
     }
 
     private void tryDeliverAward(final AwardRow row, final Player player) {
+        if (player == null || !player.isOnline() || !plugin.isPendingDeliveryReady(player)) {
+            return;
+        }
         // 物品类奖励必须先解码校验再标记已送达：解码失败或投递异常时保留 pending 以便重试，避免静默丢件。
         ItemStack decoded = null;
         boolean itemAward = "refund".equals(row.awardType) || "lottery_item".equals(row.awardType) || "lottery_special_item".equals(row.awardType);

@@ -387,7 +387,7 @@ public final class PoolItemService {
     }
 
     public void deliverPending(Player player) {
-        if (player == null || !player.isOnline()) {
+        if (player == null || !player.isOnline() || !plugin.isPendingDeliveryReady(player)) {
             return;
         }
         if (groupActive()) {

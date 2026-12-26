@@ -583,7 +583,7 @@ public final class LotteryService {
 
     /** 玩家上线或打开主菜单时调用：发放该玩家全部待发大乐透奖励，并按期数私聊明细。 */
     public void deliverPendingAwards(Player player) {
-        if (player == null || !player.isOnline()) {
+        if (player == null || !player.isOnline() || !plugin.isPendingDeliveryReady(player)) {
             return;
         }
         if (groupActive()) {

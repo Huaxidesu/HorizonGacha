@@ -274,7 +274,7 @@ public final class RedEnvelopeService {
         } catch (Exception ex) {
             return false;
         }
-        if (creator == null) {
+        if (creator == null || !plugin.isPendingDeliveryReady(creator)) {
             return false;
         }
         List<ItemStack> back = new ArrayList<ItemStack>();

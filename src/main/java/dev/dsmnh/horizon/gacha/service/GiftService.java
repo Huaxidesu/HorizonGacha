@@ -497,6 +497,9 @@ public final class GiftService {
     }
 
     private void tryDeliverGroup(final GiftPacket g, final Player player) {
+        if (!plugin.isPendingDeliveryReady(player)) {
+            return;
+        }
         final GroupDatabase db = plugin.getGroup().getDatabase();
         try {
             final boolean[] won = new boolean[] { false };
@@ -523,7 +526,7 @@ public final class GiftService {
     }
 
     public void deliverPending(Player player) {
-        if (player == null || !player.isOnline()) {
+        if (player == null || !player.isOnline() || !plugin.isPendingDeliveryReady(player)) {
             return;
         }
         try {
