@@ -75,6 +75,7 @@ public final class GroupService {
     }
 
     private final HorizonGachaPlugin plugin;
+    private final Set<Long> warnedAwardDecode = Collections.synchronizedSet(new HashSet<Long>());
     private final GroupDatabase db;
     private final Random random = new Random();
     private final boolean enabled;
@@ -595,7 +596,7 @@ public final class GroupService {
                         ps.setString(1, getGroupId());
                         try (ResultSet rs = ps.executeQuery()) {
                             while (rs.next()) {
-                                ItemStack item = decodeBlob(rs.getBytes(2));
+                                ItemStack item = decodeBlob(rs.getLong(1), "special_withdraw", rs.getBytes(2));
                                 if (item != null) {
                                     out.add(item);
                                 }
@@ -628,7 +629,7 @@ public final class GroupService {
                     item.donorId = rs.getString("donor_uuid");
                     item.donorName = rs.getString("donor_name");
                     item.createdAt = rs.getLong("created_at");
-                    item.item = decodeBlob(rs.getBytes("item_blob"));
+                    item.item = decodeBlob(item.id, "special_prize", rs.getBytes("item_blob"));
                     if (item.item != null) {
                         out.add(item);
                     }
@@ -1204,8 +1205,9 @@ public final class GroupService {
             @Override
             public List<AwardRow> apply(Connection c) throws Exception {
                 List<AwardRow> out = new ArrayList<AwardRow>();
-                try (PreparedStatement ps = c.prepareStatement("SELECT * FROM " + db.table("awards") + " WHERE group_id=? AND status='pending' ORDER BY id ASC LIMIT 200")) {
+                try (PreparedStatement ps = c.prepareStatement("SELECT a.* FROM " + db.table("awards") + " a JOIN " + db.table("presence") + " p ON p.group_id=a.group_id AND p.player_uuid=a.player_uuid WHERE a.group_id=? AND a.status='pending' AND p.server_id=? ORDER BY a.id ASC LIMIT 200")) {
                     ps.setString(1, getGroupId());
+                    ps.setString(2, getServerId());
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             out.add(readAward(rs));
@@ -1248,8 +1250,33 @@ public final class GroupService {
     }
 
     private void tryDeliverAward(final AwardRow row, final Player player) {
+        // 物品类奖励必须先解码校验再标记已送达：解码失败或投递异常时保留 pending 以便重试，避免静默丢件。
+        ItemStack decoded = null;
+        boolean itemAward = "refund".equals(row.awardType) || "lottery_item".equals(row.awardType) || "lottery_special_item".equals(row.awardType);
+        if (itemAward) {
+            if (row.itemBlob == null || row.itemBlob.length == 0) {
+                if (warnedAwardDecode.add(Long.valueOf(row.id))) {
+                    plugin.getLogger().warning("待发奖励 #" + row.id + "（" + row.awardType + "，玩家 " + player.getName() + "）物品数据为空，保留 pending 等待修复");
+                }
+                return;
+            }
+            try {
+                decoded = ItemCodec.decode(new String(row.itemBlob, StandardCharsets.UTF_8));
+            } catch (Throwable t) {
+                if (warnedAwardDecode.add(Long.valueOf(row.id))) {
+                    plugin.getLogger().warning("待发奖励 #" + row.id + "（" + row.awardType + "，玩家 " + player.getName() + "）物品数据解码异常，blob=" + row.itemBlob.length + " 字节，保留 pending 等待修复: " + t);
+                }
+                return;
+            }
+            if (decoded == null) {
+                if (warnedAwardDecode.add(Long.valueOf(row.id))) {
+                    plugin.getLogger().warning("待发奖励 #" + row.id + "（" + row.awardType + "，玩家 " + player.getName() + "）解码结果为空，blob=" + row.itemBlob.length + " 字节，保留 pending 等待修复");
+                }
+                return;
+            }
+        }
+        final boolean[] claimed = new boolean[] { false };
         try {
-            final boolean[] claimed = new boolean[] { false };
             db.transaction(new GroupDatabase.SqlFunction<Void>() {
                 @Override
                 public Void apply(Connection c) throws Exception {
@@ -1263,33 +1290,64 @@ public final class GroupService {
                     return null;
                 }
             });
-            if (!claimed[0]) {
-                return;
-            }
-            deliverAwardPayload(row, player);
+        } catch (Throwable t) {
+            logError("领取待发奖励 #" + row.id + " 失败，保留 pending", t);
+            return;
+        }
+        if (!claimed[0]) {
+            return;
+        }
+        try {
+            deliverAwardPayload(row, player, decoded);
+            warnedAwardDecode.remove(Long.valueOf(row.id));
         } catch (Throwable t) {
             logError("投递奖励 #" + row.id + " 失败", t);
+            if (itemAward) {
+                // giveItem 仅会在物品未能加入背包时抛出；此时回滚为 pending 等待下次重试，避免奖励永久丢失。
+                revertAwardToPending(row.id);
+            }
         }
     }
 
-    private void deliverAwardPayload(AwardRow row, Player player) throws Exception {
+    private void revertAwardToPending(final long id) {
+        try {
+            db.transaction(new GroupDatabase.SqlFunction<Void>() {
+                @Override
+                public Void apply(Connection c) throws Exception {
+                    try (PreparedStatement upd = c.prepareStatement("UPDATE " + db.table("awards") + " SET status='pending', delivered_at=NULL, delivered_by=NULL WHERE group_id=? AND id=? AND status='delivered' AND delivered_by=?")) {
+                        upd.setString(1, getGroupId());
+                        upd.setLong(2, id);
+                        upd.setString(3, getServerId());
+                        upd.executeUpdate();
+                    }
+                    return null;
+                }
+            });
+        } catch (Throwable t) {
+            logError("回滚待发奖励 #" + id + " 为 pending 失败", t);
+        }
+    }
+
+    private void deliverAwardPayload(AwardRow row, Player player, ItemStack decoded) throws Exception {
         Messages msg = plugin.getMessages();
         if ("refund".equals(row.awardType)) {
-            ItemStack item = decodeBlob(row.itemBlob);
-            if (item != null) {
-                plugin.getPoolItems().giveItem(player, item);
-                player.sendMessage(msg.get("pool.refund.delivered", "item", ItemText.describe(item)));
+            plugin.getPoolItems().giveItem(player, decoded);
+            try {
+                player.sendMessage(msg.get("pool.refund.delivered", "item", ItemText.describe(decoded)));
+            } catch (Throwable t) {
+                logError("发送退回提示失败 #" + row.id, t);
             }
             return;
         }
         if ("lottery_item".equals(row.awardType)) {
-            ItemStack item = decodeBlob(row.itemBlob);
-            if (item != null) {
-                plugin.getPoolItems().giveItem(player, item);
+            plugin.getPoolItems().giveItem(player, decoded);
+            try {
                 Tier tier = Tier.valueOf(row.tier);
-                plugin.getGacha().recordGroupCardAward(player, tier, item, row.extra == null ? "" : row.extra, msg.get("lottery.reason.normal"));
-                player.sendMessage(msg.get("lottery.award.item", "tier", tier.getDisplay(), "item", ItemText.describe(item),
+                plugin.getGacha().recordGroupCardAward(player, tier, decoded, row.extra == null ? "" : row.extra, msg.get("lottery.reason.normal"));
+                player.sendMessage(msg.get("lottery.award.item", "tier", tier.getDisplay(), "item", ItemText.describe(decoded),
                         "donor", row.extra == null ? "" : row.extra));
+            } catch (Throwable t) {
+                logError("物品奖励 #" + row.id + " 已发放但记录或提示失败", t);
             }
             return;
         }
@@ -1306,21 +1364,28 @@ public final class GroupService {
             return;
         }
         if ("lottery_special_item".equals(row.awardType)) {
-            ItemStack item = decodeBlob(row.itemBlob);
-            if (item != null) {
-                plugin.getPoolItems().giveItem(player, item);
-                player.sendMessage(msg.get("lottery.award.special_item", "item", ItemText.describe(item)));
+            plugin.getPoolItems().giveItem(player, decoded);
+            try {
+                player.sendMessage(msg.get("lottery.award.special_item", "item", ItemText.describe(decoded)));
+            } catch (Throwable t) {
+                logError("发送天选之人奖项提示失败 #" + row.id, t);
             }
         }
     }
 
-    private static ItemStack decodeBlob(byte[] blob) {
-        if (blob == null) {
+    private ItemStack decodeBlob(long awardId, String type, byte[] blob) {
+        if (blob == null || blob.length == 0) {
+            plugin.getLogger().warning("待发奖励 #" + awardId + "（" + type + "）物品数据为空");
             return null;
         }
         try {
-            return ItemCodec.decode(new String(blob, StandardCharsets.UTF_8));
+            ItemStack item = ItemCodec.decode(new String(blob, StandardCharsets.UTF_8));
+            if (item == null) {
+                plugin.getLogger().warning("待发奖励 #" + awardId + "（" + type + "）解码结果为空，blob=" + blob.length + " 字节");
+            }
+            return item;
         } catch (Throwable t) {
+            plugin.getLogger().warning("待发奖励 #" + awardId + "（" + type + "）解码异常，blob=" + blob.length + " 字节: " + t);
             return null;
         }
     }

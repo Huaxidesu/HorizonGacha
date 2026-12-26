@@ -430,9 +430,16 @@ public final class PoolItemService {
                 dropped += rest.getAmount();
             }
         }
-        player.updateInventory();
+        try {
+            player.updateInventory();
+        } catch (Throwable t) {
+            plugin.getLogger().warning("刷新玩家背包显示失败（物品已在背包中，不影响下次登录）: " + t);
+        }
         if (dropped > 0) {
-            player.sendMessage(plugin.getMessages().get("pool.backpack_full", "count", dropped));
+            try {
+                player.sendMessage(plugin.getMessages().get("pool.backpack_full", "count", dropped));
+            } catch (Throwable ignored) {
+            }
         }
     }
 

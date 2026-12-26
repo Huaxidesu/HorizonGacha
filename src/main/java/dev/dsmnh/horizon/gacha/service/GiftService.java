@@ -453,8 +453,9 @@ public final class GiftService {
             @Override
             public List<GiftPacket> apply(Connection c) throws Exception {
                 List<GiftPacket> out = new ArrayList<GiftPacket>();
-                try (PreparedStatement ps = c.prepareStatement("SELECT id,sender_uuid,sender_name,sender_server,target_uuid,target_name,items,total_stacks,total_units,summary,status,created_at FROM " + db.table("gifts") + " WHERE group_id=? AND status='pending' ORDER BY id ASC LIMIT 200")) {
+                try (PreparedStatement ps = c.prepareStatement("SELECT g.id,g.sender_uuid,g.sender_name,g.sender_server,g.target_uuid,g.target_name,g.items,g.total_stacks,g.total_units,g.summary,g.status,g.created_at FROM " + db.table("gifts") + " g JOIN " + db.table("presence") + " p ON p.group_id=g.group_id AND p.player_uuid=g.target_uuid WHERE g.group_id=? AND g.status='pending' AND p.server_id=? ORDER BY g.id ASC LIMIT 200")) {
                     ps.setString(1, groupId);
+                    ps.setString(2, plugin.getGroup().getServerId());
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             out.add(readGift(rs, true));

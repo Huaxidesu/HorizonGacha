@@ -601,11 +601,8 @@ public final class LotteryService {
         if (matches.isEmpty()) {
             return;
         }
-        // 先落盘扣除待发记录，再发放，确保重复登录或崩服重试不会重复发放。
-        plugin.getData().lotteryAwards.removeAll(matches);
-        plugin.getStore().save();
-
         Map<Integer, List<String>> summaries = new LinkedHashMap<Integer, List<String>>();
+        List<GameData.LotteryAward> delivered = new ArrayList<GameData.LotteryAward>();
         for (GameData.LotteryAward a : matches) {
             List<String> picks = summaries.get(a.roundNo);
             if (picks == null) {
@@ -617,37 +614,46 @@ public final class LotteryService {
                     plugin.getGacha().dispatch("thaumcraft warp " + player.getName() + " set 0 ALL");
                     player.sendMessage(msg.get("lottery.reward.warp_private"));
                     picks.add(msg.get("lottery.outcome.warp"));
+                    delivered.add(a);
                 } else if ("special_item".equals(a.prizeType)) {
                     if (a.item == null) {
-                        plugin.getLogger().warning("大乐透待发天选之人奖项物品为空: award #" + a.id);
+                        plugin.getLogger().warning("大乐透待发天选之人奖项物品为空，保留待发: award #" + a.id);
                         continue;
                     }
                     plugin.getPoolItems().giveItem(player, a.item.clone());
                     picks.add(msg.get("lottery.outcome.special_item", "item", ItemText.describe(a.item)));
+                    delivered.add(a);
                 } else if ("item".equals(a.prizeType)) {
+                    if (a.item == null) {
+                        plugin.getLogger().warning("大乐透待发投稿物品为空，保留待发: award #" + a.id);
+                        continue;
+                    }
                     PoolItem card = new PoolItem();
                     card.channel = PoolItem.CHANNEL_LOTTERY;
                     card.donorName = a.extra == null ? "" : a.extra;
                     card.tier = Tier.valueOf(a.buffTier);
-                    card.item = a.item == null ? null : a.item.clone();
-                    if (card.item == null) {
-                        plugin.getLogger().warning("大乐透待发投稿物品为空: award #" + a.id);
-                        continue;
-                    }
+                    card.item = a.item.clone();
                     DrawOutcome outcome = new DrawOutcome(null, card);
                     plugin.getGacha().grantOutcome(player, outcome, msg.get("lottery.reason.normal"), false, false);
                     picks.add(msg.get("lottery.outcome.card", "tier", card.tier.getDisplay(),
                             "item", card.describe(), "donor", card.donorName));
+                    delivered.add(a);
                 } else {
                     BuffPick pick = new BuffPick(a.buffId, a.amplifier, a.buffName, Tier.valueOf(a.buffTier),
                             BuffPick.Action.valueOf(a.buffAction));
                     DrawOutcome outcome = new DrawOutcome(pick, null);
                     plugin.getGacha().grantOutcome(player, outcome, msg.get("lottery.reason.normal"), false, false);
                     picks.add(msg.get("lottery.outcome.buff", "tier", pick.tier.getDisplay(), "name", pick.name));
+                    delivered.add(a);
                 }
             } catch (Throwable t) {
-                plugin.getLogger().warning("大乐透待发奖励 #" + a.id + " 发放失败: " + t);
+                plugin.getLogger().warning("大乐透待发奖励 #" + a.id + " 发放失败，保留待发以便下次登录重试: " + t);
             }
+        }
+        // 只移除本次已成功发放的条目，失败条目继续保留，避免异常导致奖励永久丢失。
+        if (!delivered.isEmpty()) {
+            plugin.getData().lotteryAwards.removeAll(delivered);
+            plugin.getStore().save();
         }
         for (Map.Entry<Integer, List<String>> e : summaries.entrySet()) {
             List<String> picks = e.getValue();

@@ -28,17 +28,42 @@ public final class PlayerListener implements Listener {
         final Player player = event.getPlayer();
         try {
             plugin.getRedEnvelopes().deliverPendingRefunds(player);
-            plugin.getPoolItems().deliverPending(player);
-            plugin.getLottery().deliverPendingAwards(player);
-            if (plugin.getGift() != null) {
-                plugin.getGift().deliverPending(player);
-            }
-            if (plugin.getGroup() != null) {
-                plugin.getGroup().heartbeatNow();
-            }
         } catch (Throwable t) {
-            plugin.getLogger().warning("上线退回待退物品失败: " + t);
+            plugin.getLogger().warning("上线退回红包物品失败: " + t);
         }
+        try {
+            plugin.getPoolItems().deliverPending(player);
+        } catch (Throwable t) {
+            plugin.getLogger().warning("上线退回奖池待退物品失败: " + t);
+        }
+        if (plugin.getGroup() != null) {
+            try {
+                plugin.getGroup().heartbeatNow();
+            } catch (Throwable t) {
+                plugin.getLogger().warning("上线刷新群组在线状态失败: " + t);
+            }
+        }
+        // 延后到下一 tick 发放：玩家对象与背包已完整加载，避免登录事件中立即发包导致物品被后续同步覆盖。
+        Bukkit.getScheduler().runTaskLater(plugin, new Runnable() {
+            @Override
+            public void run() {
+                if (!player.isOnline()) {
+                    return;
+                }
+                try {
+                    plugin.getLottery().deliverPendingAwards(player);
+                } catch (Throwable t) {
+                    plugin.getLogger().warning("上线补发大乐透奖励失败: " + t);
+                }
+                if (plugin.getGift() != null) {
+                    try {
+                        plugin.getGift().deliverPending(player);
+                    } catch (Throwable t) {
+                        plugin.getLogger().warning("上线补发指定红包失败: " + t);
+                    }
+                }
+            }
+        }, 1L);
         if (plugin.getData().enabled && player.getName().equalsIgnoreCase(plugin.getData().target)) {
             Bukkit.getScheduler().runTaskLater(plugin, new Runnable() {
                 @Override
