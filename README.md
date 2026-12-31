@@ -1,6 +1,6 @@
 # HorizonGacha
 
-适用于 GTNH 1.7.10（Bukkit / Crucible）的抽卡、超级大乐透、物品红包与奖池投稿插件，支持通过 MySQL 联动多个后端服务器的群组模式。当前版本 2.4.2。
+适用于 GTNH 1.7.10（Bukkit / Crucible）的抽卡、超级大乐透、物品红包与奖池投稿插件，支持通过 MySQL 联动多个后端服务器的群组模式。当前版本 2.5.0。
 
 ## 功能概览
 
@@ -68,6 +68,13 @@
 - 定时抽卡目标仍由各后端分别设置，目标必须是本后端在线玩家。
 - 红包、欧皇榜与定时抽卡活动状态仍为各后端本地数据；数据库不可用时群组功能暂停并提示，不会退回本地数据继续写入。
 
+### 附属插件接口（2.5.0 新增）
+- 通过 Bukkit 服务管理器提供 `dev.dsmnh.horizon.gacha.api.GachaAddonApi`（接口版本 1）；附属插件以 owner 和命名空间申请会话，停用或重载后旧会话自动失效。
+- 正式赠抽回执：支持直接向当前后端在线玩家赠抽（每次独立回执，统计成功、失败、实际档位与物品或内置效果），以及群组在线赠抽任务。任务按在线快照确定目标，同一幂等键与载荷重放返回原任务，不重复抽奖或发奖。
+- 群组任务的目标由玩家所在后端原子认领并逐次落账；未在有效期内认领的过期，认领后租约中断的进入待人工核对，均不自动重试。
+- 支持本服受限受领人红包：对指定在线候选分配模板物品，记录每人入包、落地与失败的件数，并保存本地或 MySQL 审计；不向离线玩家欠发或跨服补发。
+- 支持纯文本附属公告：普通模式本地广播并在群组内同步到其它后端；`suppressLocalBroadcast` 模式只向其它后端排队，源服不广播、数据库不可用时不回退本地。
+
 ### 显示与兼容
 - 支持带 NBT 的 GTNH 物品；名称优先取 Forge 本地化显示名，其次取自定义名称，最后退回物品类型名。
 - 物品序列化使用 NBT 压缩编码，保留显示名、Lore、附魔、模组 NBT 等数据。
@@ -104,7 +111,7 @@
 
 ## 安装
 
-1. 将构建得到的 `HorizonGacha-2.4.2.jar` 放入服务端 `plugins/` 目录。
+1. 将构建得到的 `HorizonGacha-2.5.0.jar` 放入服务端 `plugins/` 目录。
 2. 启动服务端；首次启动会从插件 jar 写出默认 `plugins/HorizonGacha/config.yml`、`data.yml`，以及 `messages/whale.yml` 与 `messages/neutral.yml` 两份文案文件。
 3. 给管理员授予 `horizongacha.admin`（默认 OP 拥有），普通玩家默认拥有 `horizongacha.use`。
 4. 默认配置不会自动开启定时抽卡：用 `/ckadmin target <玩家名|auto>` 设置目标，再用 `/ckadmin extend 15` 开场；`/ckadmin status` 复核。
@@ -154,7 +161,7 @@ group:
 - 表结构版本由 `hg_schema`（前缀可配置）记录；升级插件时不会删除已有数据。
 - 同一组的后端必须连接同一个数据库、使用相同的 `group-id` 与 `table-prefix`，并为每个后端配置不同的 `server-id`。
 - 群组数据库连接失败时插件会记录错误并暂停群组奖池、群组大乐透与跨服发奖，不会静默回退到本地 YAML 双写；`/ckadmin group status` 可查看连接、节点心跳与待发奖数量，`/ckadmin group reconnect` 可手动重连。
-- 数据表：`schema`、`nodes`、`presence`、`pool_items`、`quota_locks`、`player_daily`、`lottery_rounds`、`lottery_entries`、`lottery_results`、`awards`、`events`、`settings`、`special_items`（均带 `table-prefix`；2.3.0 表结构版本为 2，新增 `settings` 与 `special_items`；2.3.4 起结构版本为 3，`pool_items` 新增 `guaranteed` 列，启动时自动迁移，无需手工改表）。
+- 数据表：`schema`、`nodes`、`presence`、`pool_items`、`quota_locks`、`player_daily`、`lottery_rounds`、`lottery_entries`、`lottery_results`、`awards`、`events`、`settings`、`special_items`、`gifts`、`grant_jobs`、`grant_targets`、`packet_grants`、`packet_shares`（均带 `table-prefix`；2.3.0 表结构版本为 2，新增 `settings` 与 `special_items`；2.3.4 起为 3，`pool_items` 新增 `guaranteed` 列；2.4.2 起为 4，新增 `gifts`；2.5.0 起为 5，新增 `grant_jobs`、`grant_targets`、`packet_grants`、`packet_shares`，启动时自动迁移，无需手工改表）。
 
 ## 数据与持久化
 
@@ -173,7 +180,7 @@ group:
 mvn -B -DskipTests package
 ```
 
-产物位于 `target/HorizonGacha-2.4.2.jar`。构建使用 `libs/bukkit-api-1.7.10.jar` 作为编译期 API，并使用 Maven Shade 将 MySQL Connector/J 打包进插件 jar。
+产物位于 `target/HorizonGacha-2.5.0.jar`。构建使用 `libs/bukkit-api-1.7.10.jar` 作为编译期 API，并使用 Maven Shade 将 MySQL Connector/J 打包进插件 jar。
 
 ## 概率说明
 

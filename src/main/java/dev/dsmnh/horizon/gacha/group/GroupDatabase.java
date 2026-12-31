@@ -23,7 +23,7 @@ public final class GroupDatabase {
         T apply(Connection connection) throws Exception;
     }
 
-    public static final int SCHEMA_VERSION = 4;
+    public static final int SCHEMA_VERSION = 5;
 
     private final HorizonGachaPlugin plugin;
     private final String host;
@@ -261,6 +261,36 @@ public final class GroupDatabase {
                 + "items MEDIUMTEXT, total_stacks INT NOT NULL DEFAULT 0, total_units INT NOT NULL DEFAULT 0, summary VARCHAR(512), "
                 + "status VARCHAR(16) NOT NULL DEFAULT 'pending', created_at BIGINT NOT NULL, delivered_at BIGINT, delivered_by VARCHAR(64), "
                 + "KEY idx_gifts_pending(group_id, status, target_uuid), KEY idx_gifts_created(group_id, created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        ddls.add("CREATE TABLE IF NOT EXISTS " + table("grant_jobs") + " ("
+                + "job_id CHAR(36) NOT NULL PRIMARY KEY, group_id VARCHAR(64) NOT NULL, namespace VARCHAR(64) NOT NULL, "
+                + "idempotency_key VARCHAR(128) NOT NULL, request_hash CHAR(64) NOT NULL, description VARCHAR(256), "
+                + "global_draws INT NOT NULL DEFAULT 0, ttl_seconds INT NOT NULL DEFAULT 120, "
+                + "ignored_damage_candidates INT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, "
+                + "UNIQUE KEY uq_grant_jobs_request(group_id, namespace, idempotency_key), "
+                + "KEY idx_grant_jobs_group(group_id, expires_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        ddls.add("CREATE TABLE IF NOT EXISTS " + table("grant_targets") + " ("
+                + "job_id CHAR(36) NOT NULL, group_id VARCHAR(64) NOT NULL, ordinal INT NOT NULL DEFAULT 0, "
+                + "player_uuid CHAR(36) NOT NULL, player_name VARCHAR(32), snapshot_server_id VARCHAR(64), "
+                + "global_draws INT NOT NULL DEFAULT 0, damage_draws INT NOT NULL DEFAULT 0, requested_draws INT NOT NULL DEFAULT 0, "
+                + "delivered_draws INT NOT NULL DEFAULT 0, failed_draws INT NOT NULL DEFAULT 0, "
+                + "state VARCHAR(20) NOT NULL DEFAULT 'pending', reason_code VARCHAR(64), reason_message VARCHAR(512), "
+                + "claimed_by_server VARCHAR(64), claim_token CHAR(36), claimed_at BIGINT NOT NULL DEFAULT 0, lease_until BIGINT NOT NULL DEFAULT 0, "
+                + "completed_at BIGINT NOT NULL DEFAULT 0, attempts INT NOT NULL DEFAULT 0, receipts_json MEDIUMTEXT, "
+                + "PRIMARY KEY(job_id, player_uuid), KEY idx_grant_targets_state(state), KEY idx_grant_targets_group(state, group_id), "
+                + "KEY idx_grant_targets_claimed(claimed_by_server, state), KEY idx_grant_targets_player(player_uuid, state, lease_until)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        ddls.add("CREATE TABLE IF NOT EXISTS " + table("packet_grants") + " ("
+                + "packet_id CHAR(36) NOT NULL PRIMARY KEY, group_id VARCHAR(64) NOT NULL, namespace VARCHAR(64) NOT NULL, "
+                + "description VARCHAR(256), lucky TINYINT(1) NOT NULL DEFAULT 0, total_units INT NOT NULL, eligible_count INT NOT NULL, "
+                + "shares INT NOT NULL, allocated_units INT NOT NULL DEFAULT 0, inventory_units INT NOT NULL DEFAULT 0, "
+                + "dropped_units INT NOT NULL DEFAULT 0, failed_units INT NOT NULL DEFAULT 0, status VARCHAR(16) NOT NULL, "
+                + "created_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, completed_at BIGINT NOT NULL DEFAULT 0, "
+                + "KEY idx_packet_grants_group(group_id, created_at), KEY idx_packet_grants_status(status)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        ddls.add("CREATE TABLE IF NOT EXISTS " + table("packet_shares") + " ("
+                + "packet_id CHAR(36) NOT NULL, player_uuid CHAR(36) NOT NULL, player_name VARCHAR(32), share_order INT NOT NULL DEFAULT 0, "
+                + "allocated_units INT NOT NULL DEFAULT 0, allocated_stacks INT NOT NULL DEFAULT 0, inventory_units INT NOT NULL DEFAULT 0, "
+                + "dropped_units INT NOT NULL DEFAULT 0, failed_units INT NOT NULL DEFAULT 0, status VARCHAR(16) NOT NULL, "
+                + "items MEDIUMTEXT, item_summaries TEXT, error_code VARCHAR(64), error_message VARCHAR(512), delivered_at BIGINT NOT NULL DEFAULT 0, "
+                + "PRIMARY KEY(packet_id, player_uuid), KEY idx_packet_shares_packet(packet_id), KEY idx_packet_shares_player(player_uuid)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         try (Connection c = borrow(); Statement st = c.createStatement()) {
             for (String ddl : ddls) {
                 st.executeUpdate(ddl);

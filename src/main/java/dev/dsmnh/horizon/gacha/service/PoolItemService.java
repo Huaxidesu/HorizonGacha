@@ -418,16 +418,99 @@ public final class PoolItemService {
         plugin.getStore().save();
     }
 
-    public void giveItem(Player player, ItemStack stack) {
-        if (player == null || stack == null) {
-            return;
+    /** 详细投放结果：分配量恒等于入包 + 落地 + 失败。 */
+    public static final class DeliveryResult {
+        public final int allocatedUnits;
+        public final int inventoryUnits;
+        public final int droppedUnits;
+        public final int failedUnits;
+        public final String errorCode;
+        public final String errorMessage;
+
+        DeliveryResult(int allocatedUnits, int inventoryUnits, int droppedUnits, int failedUnits,
+                String errorCode, String errorMessage) {
+            this.allocatedUnits = allocatedUnits;
+            this.inventoryUnits = inventoryUnits;
+            this.droppedUnits = droppedUnits;
+            this.failedUnits = failedUnits;
+            this.errorCode = errorCode;
+            this.errorMessage = errorMessage;
         }
+
+        public int deliveredUnits() {
+            return inventoryUnits + droppedUnits;
+        }
+
+        public boolean fullyDelivered() {
+            return allocatedUnits > 0 && failedUnits == 0 && inventoryUnits + droppedUnits == allocatedUnits;
+        }
+    }
+
+    /** 兼容旧调用：投放一个物品堆，返回详细计数。 */
+    public DeliveryResult giveItem(Player player, ItemStack stack) {
+        return giveItemsDetailed(player, stack == null ? null : Collections.singletonList(stack));
+    }
+
+    /**
+     * 统一详细投放：物品克隆后投放到背包，背包放不下的按既有行为掉落在玩家脚下；
+     * 实际入包计 inventoryUnits，实际落地计 droppedUnits，玩家离线或异常未送出的计 failedUnits。
+     */
+    public DeliveryResult giveItemsDetailed(Player player, List<ItemStack> stacks) {
+        int allocated = 0;
+        if (stacks != null) {
+            for (ItemStack stack : stacks) {
+                if (stack != null && stack.getType() != Material.AIR && stack.getAmount() > 0) {
+                    allocated += stack.getAmount();
+                }
+            }
+        }
+        if (allocated == 0) {
+            return new DeliveryResult(0, 0, 0, 0, null, null);
+        }
+        if (player == null || !player.isOnline()) {
+            return new DeliveryResult(allocated, 0, 0, allocated, "TARGET_OFFLINE", "玩家在投放前已离线或不存在");
+        }
+        int inventory = 0;
         int dropped = 0;
-        HashMap<Integer, ItemStack> left = player.getInventory().addItem(stack.clone());
-        if (left != null && !left.isEmpty()) {
-            for (ItemStack rest : left.values()) {
-                player.getWorld().dropItemNaturally(player.getLocation(), rest);
-                dropped += rest.getAmount();
+        int failed = 0;
+        String lastError = null;
+        for (ItemStack stack : stacks) {
+            if (stack == null || stack.getType() == Material.AIR || stack.getAmount() <= 0) {
+                continue;
+            }
+            int amount = stack.getAmount();
+            HashMap<Integer, ItemStack> left;
+            try {
+                left = player.getInventory().addItem(stack.clone());
+            } catch (Throwable t) {
+                failed += amount;
+                lastError = "放入背包异常: " + t;
+                plugin.getLogger().warning("附属奖励放入背包异常: " + t);
+                continue;
+            }
+            int leftover = 0;
+            if (left != null) {
+                for (ItemStack rest : left.values()) {
+                    if (rest != null) {
+                        leftover += rest.getAmount();
+                    }
+                }
+            }
+            inventory += amount - leftover;
+            if (left != null && !left.isEmpty()) {
+                for (ItemStack rest : left.values()) {
+                    if (rest == null || rest.getAmount() <= 0) {
+                        continue;
+                    }
+                    try {
+                        player.getWorld().dropItemNaturally(player.getLocation(), rest);
+                        dropped += rest.getAmount();
+                    } catch (Throwable t) {
+                        failed += rest.getAmount();
+                        lastError = "落地投放异常: " + t;
+                        plugin.getLogger().warning("附属奖励落地投放异常: " + t);
+                    }
+                }
             }
         }
         try {
@@ -441,6 +524,17 @@ public final class PoolItemService {
             } catch (Throwable ignored) {
             }
         }
+        String code = null;
+        String message = null;
+        if (failed > 0) {
+            boolean anySent = inventory + dropped > 0;
+            code = anySent ? "DELIVERY_PARTIAL" : "DELIVERY_FAILED";
+            message = anySent ? "部分物品未送达，失败 " + failed + " 单位" : "物品未能送达，失败 " + failed + " 单位";
+            if (lastError != null) {
+                message += "（" + lastError + "）";
+            }
+        }
+        return new DeliveryResult(allocated, inventory, dropped, failed, code, message);
     }
 
     public void broadcastWon(Player winner, PoolItem card) {

@@ -19,6 +19,8 @@ import dev.dsmnh.horizon.gacha.command.HongbaoCommand;
 import dev.dsmnh.horizon.gacha.data.DataStore;
 import dev.dsmnh.horizon.gacha.data.GameData;
 import dev.dsmnh.horizon.gacha.group.GroupService;
+import dev.dsmnh.horizon.gacha.api.GachaAddonApi;
+import dev.dsmnh.horizon.gacha.service.GachaAddonApiImpl;
 import dev.dsmnh.horizon.gacha.gui.EnvelopeEditMenu;
 import dev.dsmnh.horizon.gacha.gui.PoolSubmitMenu;
 import dev.dsmnh.horizon.gacha.gui.SpecialPrizeMenu;
@@ -28,7 +30,11 @@ import dev.dsmnh.horizon.gacha.listener.CommandShortcutListener;
 import dev.dsmnh.horizon.gacha.listener.GuiListener;
 import dev.dsmnh.horizon.gacha.listener.PlayerListener;
 import dev.dsmnh.horizon.gacha.model.BuffPool;
+import dev.dsmnh.horizon.gacha.service.AddonDrawService;
+import dev.dsmnh.horizon.gacha.service.AnnouncementService;
 import dev.dsmnh.horizon.gacha.service.BoardService;
+import dev.dsmnh.horizon.gacha.service.GrantJobService;
+import dev.dsmnh.horizon.gacha.service.RestrictedPacketService;
 import dev.dsmnh.horizon.gacha.service.GachaService;
 import dev.dsmnh.horizon.gacha.service.LoginDeliveryGate;
 import dev.dsmnh.horizon.gacha.service.LotteryService;
@@ -53,6 +59,11 @@ public final class HorizonGachaPlugin extends JavaPlugin {
     private GiftService gift;
     private GroupService group;
     private AfkTracker afkTracker;
+    private GachaAddonApiImpl addonApi;
+    private AddonDrawService addonDraws;
+    private GrantJobService grantJobs;
+    private RestrictedPacketService restrictedPackets;
+    private AnnouncementService announcements;
     private Messages messages;
     private BogoSortGuard sortGuard;
     private final LoginDeliveryGate loginDeliveryGate = new LoginDeliveryGate();
@@ -103,6 +114,12 @@ public final class HorizonGachaPlugin extends JavaPlugin {
         gift = new GiftService(this);
         group = new GroupService(this);
         group.start();
+        addonDraws = new AddonDrawService(this);
+        grantJobs = new GrantJobService(this);
+        restrictedPackets = new RestrictedPacketService(this);
+        announcements = new AnnouncementService(this);
+        addonApi = new GachaAddonApiImpl(this);
+        getServer().getServicesManager().register(GachaAddonApi.class, addonApi, this, org.bukkit.plugin.ServicePriority.Normal);
         afkTracker = new AfkTracker(this);
 
         long now = System.currentTimeMillis();
@@ -241,10 +258,21 @@ public final class HorizonGachaPlugin extends JavaPlugin {
         } catch (Throwable t) {
             getLogger().warning("指定红包巡检失败: " + t);
         }
+        try {
+            if (grantJobs != null) {
+                grantJobs.tick(now);
+            }
+        } catch (Throwable t) {
+            getLogger().warning("附属群组赠抽巡检失败: " + t);
+        }
     }
 
     @Override
     public void onDisable() {
+        if (addonApi != null) {
+            addonApi.closeAllSessions();
+        }
+        if (getServer() != null) { getServer().getServicesManager().unregisterAll(this); }
         if (taskId != -1) {
             getServer().getScheduler().cancelTask(taskId);
             taskId = -1;
@@ -337,6 +365,26 @@ public final class HorizonGachaPlugin extends JavaPlugin {
 
     public GroupService getGroup() {
         return group;
+    }
+
+    public AddonDrawService getAddonDraws() {
+        return addonDraws;
+    }
+
+    public GrantJobService getGrantJobs() {
+        return grantJobs;
+    }
+
+    public RestrictedPacketService getRestrictedPackets() {
+        return restrictedPackets;
+    }
+
+    public AnnouncementService getAnnouncements() {
+        return announcements;
+    }
+
+    public GachaAddonApiImpl getAddonApi() {
+        return addonApi;
     }
 
     public Messages getMessages() {

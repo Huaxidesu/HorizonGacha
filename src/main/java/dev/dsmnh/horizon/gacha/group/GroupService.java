@@ -200,16 +200,23 @@ public final class GroupService {
         }
     }
 
-    public void heartbeatNow() {
+    /** 立即刷新本节点心跳与在线快照；失败返回 false，由提交任务等调用方决定错误码。 */
+    public boolean refreshPresenceNow(long now) {
         if (!isActive()) {
-            return;
+            return false;
         }
         try {
-            heartbeat(System.currentTimeMillis());
-            lastHeartbeat = System.currentTimeMillis();
+            heartbeat(now);
+            lastHeartbeat = now;
+            return true;
         } catch (Throwable t) {
             logError("更新群组在线状态失败", t);
+            return false;
         }
+    }
+
+    public void heartbeatNow() {
+        refreshPresenceNow(System.currentTimeMillis());
     }
 
     // ------------------------------------------------------------------ 节点与事件
@@ -314,6 +321,29 @@ public final class GroupService {
         }
     }
 
+    /** 附属公告专用内部事件；不接受任意外部事件类型或任意 RichText 负载。 */
+    public static final String EVENT_ADDON_ANNOUNCEMENT = "gacha_addon_announcement";
+
+    /** 只为通过校验的纯文本附属公告写远端事件；来源节点由 writeEvent 自动记录并在回读时跳过。 */
+    public boolean enqueueAddonAnnouncement(final String payload) {
+        if (!isActive() || payload == null || payload.isEmpty()) {
+            return false;
+        }
+        try {
+            db.transaction(new GroupDatabase.SqlFunction<Void>() {
+                @Override
+                public Void apply(Connection c) throws Exception {
+                    writeEvent(c, EVENT_ADDON_ANNOUNCEMENT, payload);
+                    return null;
+                }
+            });
+            return true;
+        } catch (Throwable failure) {
+            plugin.getLogger().warning("写入附属纯文本公告事件失败: " + failure);
+            return false;
+        }
+    }
+
     private void emitBroadcast(final String... lines) {
         if (!isActive()) {
             return;
@@ -351,14 +381,14 @@ public final class GroupService {
             @Override
             public Void apply(Connection c) throws Exception {
                 List<String[]> payloads = new ArrayList<String[]>();
-                try (PreparedStatement ps = c.prepareStatement("SELECT id, event_type, payload FROM " + db.table("events")
+                try (PreparedStatement ps = c.prepareStatement("SELECT id, event_type, payload, origin_server FROM " + db.table("events")
                         + " WHERE group_id=? AND id>? ORDER BY id ASC LIMIT 200")) {
                     ps.setString(1, getGroupId());
                     ps.setLong(2, lastEventId);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             long id = rs.getLong(1);
-                            payloads.add(new String[] { rs.getString(2), rs.getString(3) });
+                            payloads.add(new String[] { rs.getString(2), rs.getString(3), rs.getString(4) });
                             if (id > newCursor[0]) {
                                 newCursor[0] = id;
                             }
@@ -381,6 +411,21 @@ public final class GroupService {
                     }
                     if ("tellraw".equals(type)) {
                         ChatButtons.broadcastJson(payload);
+                        continue;
+                    }
+                    if (EVENT_ADDON_ANNOUNCEMENT.equals(type)) {
+                        String origin = event.length > 2 ? event[2] : null;
+                        if (origin != null && !origin.equals(getServerId())) {
+                            try {
+                                plugin.getAddonApi().handleRemoteAnnouncement(payload);
+                            } catch (Throwable failure) {
+                                plugin.getLogger().warning("处理远端附属纯文本公告失败: " + failure);
+                            }
+                        }
+                        continue;
+                    }
+                    // 只广播旧有已知的纯文本/受控事件类型；未知或带命名空间的事件一律安全忽略，绝不兜底当聊天。
+                    if (!"broadcast".equals(type) && !"pool_won".equals(type) && !"lottery_draw".equals(type)) {
                         continue;
                     }
                     for (String line : payload.split("\n")) {
@@ -1137,6 +1182,11 @@ public final class GroupService {
     }
 
     public boolean claimGachaCard(final PoolItem card, final Player winner) {
+        return claimGachaCard(card, winner, false);
+    }
+
+    /** quiet=true 时同样原子锁定领取，但静默跳过群组 pool_won 中奖播报（附属赠抽专用）。 */
+    public boolean claimGachaCard(final PoolItem card, final Player winner, final boolean quiet) {
         if (!isActive()) {
             return false;
         }
@@ -1156,9 +1206,11 @@ public final class GroupService {
                             return false;
                         }
                     }
-                    String payload = plugin.getMessages().get("pool.broadcast.won", "winner", winner.getName(),
-                            "donor", card.donorName, "tier", card.tier.getDisplay(), "item", card.describe());
-                    writeEvent(c, "pool_won", payload);
+                    if (!quiet) {
+                        String payload = plugin.getMessages().get("pool.broadcast.won", "winner", winner.getName(),
+                                "donor", card.donorName, "tier", card.tier.getDisplay(), "item", card.describe());
+                        writeEvent(c, "pool_won", payload);
+                    }
                     return true;
                 }
             });

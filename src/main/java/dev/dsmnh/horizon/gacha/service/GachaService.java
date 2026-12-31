@@ -11,9 +11,12 @@ import java.util.Random;
 import java.util.UUID;
 
 import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
+import dev.dsmnh.horizon.gacha.api.BonusSourceType;
+import dev.dsmnh.horizon.gacha.api.DrawOutcomeKind;
 import dev.dsmnh.horizon.gacha.data.GameData;
 import dev.dsmnh.horizon.gacha.data.PoolItem;
 import dev.dsmnh.horizon.gacha.group.GroupService;
@@ -35,6 +38,43 @@ public final class GachaService {
     private final Random random = new Random();
     private final Map<Tier, List<BuffPick>> byTier = new EnumMap<Tier, List<BuffPick>>(Tier.class);
     private final Map<UUID, Long> selfCooldown = new HashMap<UUID, Long>();
+
+    /** 附属赠抽的调用上下文（仅内部审计与关联使用，不参与概率）。 */
+    public static final class AddonGrantContext {
+        public final String namespace;
+        public final String grantId;
+        public final String receiptId;
+        public final BonusSourceType sourceType;
+        public final String jobId;
+        public final int index;
+        public final int requested;
+        public final String description;
+
+        public AddonGrantContext(String namespace, String grantId, String receiptId, BonusSourceType sourceType,
+                String jobId, int index, int requested, String description) {
+            this.namespace = namespace; this.grantId = grantId; this.receiptId = receiptId;
+            this.sourceType = sourceType; this.jobId = jobId; this.index = index;
+            this.requested = requested; this.description = description;
+        }
+    }
+
+    /** 附属单次赠抽的实际发放结果。 */
+    public static final class AddonGrantExecution {
+        public final DrawOutcome actualOutcome;
+        public final boolean delivered;
+        public final boolean fallback;
+        public final boolean submissionItem;
+        public final String errorCode;
+        public final String errorMessage;
+        public final long completedAt;
+
+        public AddonGrantExecution(DrawOutcome actualOutcome, boolean delivered, boolean fallback,
+                boolean submissionItem, String errorCode, String errorMessage, long completedAt) {
+            this.actualOutcome = actualOutcome; this.delivered = delivered; this.fallback = fallback;
+            this.submissionItem = submissionItem; this.errorCode = errorCode; this.errorMessage = errorMessage;
+            this.completedAt = completedAt;
+        }
+    }
 
     public GachaService(HorizonGachaPlugin plugin) {
         this.plugin = plugin;
@@ -248,6 +288,135 @@ public final class GachaService {
         return outcome;
     }
 
+    /**
+     * 附属插件专用的真静默发放路径：不调用公开中奖播报、投稿中奖播报或群组 pool_won；
+     * 仍执行原有奖励动作、目标个人标题、成功统计/榜单与结构化来源审计。单次调用失败只返回失败回执。
+     */
+    public AddonGrantExecution grantAddonDraw(Player target, DrawOutcome planned, AddonGrantContext ctx) {
+        long started = System.currentTimeMillis();
+        if (target == null || !target.isOnline()) {
+            return new AddonGrantExecution(planned, false, false, planned != null && planned.isCard(),
+                    AddonValidation.TARGET_OFFLINE, "玩家不存在或已离线", started);
+        }
+        if (planned == null || (!planned.isCard() && planned.pick == null) || (planned.isCard() && planned.card == null)) {
+            return new AddonGrantExecution(planned, false, false, planned != null && planned.isCard(),
+                    AddonValidation.INTERNAL_ERROR, "抽卡结果为空的内部错误", started);
+        }
+        if (planned.isCard()) {
+            PoolItem card = planned.card;
+            boolean groupActive = plugin.getGroup() != null && plugin.getGroup().isActive();
+            if (groupActive) {
+                if (!plugin.getGroup().claimGachaCard(card, target, true)) {
+                    BuffPick fallbackPick = fallbackPick(card.tier);
+                    DrawOutcome buffOutcome = new DrawOutcome(fallbackPick, null);
+                    applyPick(fallbackPick, target);
+                    announceTitles(fallbackPick, target.getName());
+                    long now = System.currentTimeMillis();
+                    recordAddonSuccess(target, buffOutcome, ctx, true, now);
+                    return new AddonGrantExecution(buffOutcome, true, true, false, null, null, now);
+                }
+            } else {
+                plugin.getPoolItems().removeForDraw(card);
+            }
+            PoolItemService.DeliveryResult delivery = plugin.getPoolItems().giveItem(target, card.item);
+            if (delivery == null || !delivery.fullyDelivered()) {
+                String code = delivery != null && delivery.errorCode != null ? delivery.errorCode : "DELIVERY_FAILED";
+                String text = delivery != null && delivery.errorMessage != null ? delivery.errorMessage : "物品未能完整送达";
+                return new AddonGrantExecution(planned, false, false, true, code, text, System.currentTimeMillis());
+            }
+            long now = System.currentTimeMillis();
+            recordAddonSuccess(target, planned, ctx, false, now);
+            return new AddonGrantExecution(planned, true, false, true, null, null, now);
+        }
+        BuffPick pick = planned.pick;
+        applyPick(pick, target);
+        announceTitles(pick, target.getName());
+        long now = System.currentTimeMillis();
+        recordAddonSuccess(target, planned, ctx, false, now);
+        return new AddonGrantExecution(planned, true, false, false, null, null, now);
+    }
+
+    private BuffPick fallbackPick(Tier tier) {
+        List<BuffPick> bucket = byTier.get(tier);
+        if (bucket != null && !bucket.isEmpty()) {
+            return bucket.get(random.nextInt(bucket.size()));
+        }
+        List<BuffPick> all = BuffPool.all();
+        return all.get(random.nextInt(all.size()));
+    }
+
+    private String addonReason(AddonGrantContext ctx) {
+        String base = ctx.sourceType == BonusSourceType.YEAR_BEAST_GLOBAL ? "年兽全服赠抽" : "年兽伤害赠抽";
+        String desc = AddonValidation.normalizeDescription(ctx.description);
+        return desc == null ? base : base + "：" + desc;
+    }
+
+    private void recordAddonSuccess(Player target, DrawOutcome actual, AddonGrantContext ctx, boolean fallback, long now) {
+        GameData d = plugin.getData();
+        Messages msg = plugin.getMessages();
+        String reason = addonReason(ctx);
+        DrawOutcomeKind kind;
+        String tier;
+        String displayName;
+        boolean submissionItem;
+        d.count += 1;
+        if (actual.isCard()) {
+            PoolItem card = actual.card;
+            kind = DrawOutcomeKind.ITEM;
+            tier = card.tier.name();
+            displayName = strip(card.describe());
+            submissionItem = true;
+            plugin.getBoard().record(target, card.tier);
+            d.last = msg.get("gacha.last.card", "time", TimeText.clock(now), "player", target.getName(),
+                    "tier", card.tier.getLabel(), "item", card.describe(), "reason", reason);
+            String line = msg.get("gacha.history.card", "time", TimeText.clock(now), "tier", card.tier.getLabel(),
+                    "donor", card.donorName, "item", card.describe());
+            d.history.add(0, line + " [来源：" + reason + "]");
+        } else {
+            BuffPick pick = actual.pick;
+            kind = DrawOutcomeKind.BUFF;
+            tier = pick.tier.name();
+            displayName = strip(pick.name);
+            submissionItem = false;
+            plugin.getBoard().record(target, pick.tier);
+            d.last = msg.get("gacha.last.buff", "time", TimeText.clock(now), "player", target.getName(),
+                    "tier", pick.tier.getLabel(), "name", pick.name, "reason", reason);
+            String line = msg.get("gacha.history.buff", "time", TimeText.clock(now), "tier", pick.tier.getLabel(),
+                    "name", pick.name, "id", pick.potionId, "level", pick.amplifier + 1);
+            d.history.add(0, line + " [来源：" + reason + "]");
+        }
+        while (d.history.size() > 20) {
+            d.history.remove(d.history.size() - 1);
+        }
+        GameData.AddonDrawAudit audit = new GameData.AddonDrawAudit();
+        audit.receiptId = ctx.receiptId == null ? "" : ctx.receiptId;
+        audit.grantId = ctx.grantId == null ? "" : ctx.grantId;
+        audit.namespace = ctx.namespace == null ? "" : ctx.namespace;
+        audit.sourceType = ctx.sourceType == null ? "" : ctx.sourceType.name();
+        audit.jobId = ctx.jobId;
+        audit.description = AddonValidation.normalizeDescription(ctx.description);
+        audit.index = ctx.index;
+        audit.requested = ctx.requested;
+        audit.playerUuid = target.getUniqueId().toString();
+        audit.playerName = target.getName();
+        audit.outcomeKind = kind.name();
+        audit.tier = tier;
+        audit.displayName = displayName;
+        audit.submissionItem = submissionItem;
+        audit.fallback = fallback;
+        audit.completedAt = now;
+        d.addonDraws.add(audit);
+        plugin.getStore().save();
+    }
+
+    private static String strip(String text) {
+        if (text == null) {
+            return "";
+        }
+        String clean = ChatColor.stripColor(text);
+        return clean == null ? "" : clean;
+    }
+
     /** 群组发奖队列为大乐透玩家投稿发奖后，在本地记入统计与历史。 */
     public void recordGroupCardAward(Player target, Tier tier, ItemStack item, String donorName, String reason) {
         GameData d = plugin.getData();
@@ -386,6 +555,12 @@ public final class GachaService {
             msg.broadcast("gacha.announce.timer", "prefix", msg.get("gacha.prefix"), "left", leftBare(), "body", body, "good", good);
         }
 
+        announceTitles(pick, target);
+    }
+
+    /** 仅给目标玩家发送奖励自身的个人标题效果，不包含任何公屏播报。 */
+    private void announceTitles(BuffPick pick, String target) {
+        Messages msg = plugin.getMessages();
         if (pick.tier == Tier.SSR) {
             dispatch("title " + target + " title " + msg.get("gacha.title.ssr.title"));
             dispatch("title " + target + " subtitle " + msg.get("gacha.title.ssr.subtitle", "name", pick.name));

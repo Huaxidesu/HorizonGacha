@@ -226,6 +226,7 @@ public final class DataStore {
                 plugin.getLogger().warning("读取指定红包记录失败，已跳过一条: " + ex);
             }
         }
+        loadAddonState(y);
     }
 
     private PoolItem loadPoolItem(Map<?, ?> m) throws Exception {
@@ -463,6 +464,7 @@ public final class DataStore {
             }
         }
         y.set("gift-packets.list", giftList);
+        saveAddonState(y);
 
         try {
             if (!file.getParentFile().exists() && !file.getParentFile().mkdirs()) {
@@ -516,6 +518,158 @@ public final class DataStore {
         }
         m.put("shares", shares);
         return m;
+    }
+
+    // ------------------------------------------------------------------ 附属接口持久化（仅本地审计，不参与发奖重试）
+    private void loadAddonState(YamlConfiguration y) {
+        for (Map<?, ?> raw : y.getMapList("addon.draws")) {
+            try {
+                GameData.AddonDrawAudit a = new GameData.AddonDrawAudit();
+                a.receiptId = asString(raw.get("receipt-id"), "");
+                a.grantId = asString(raw.get("grant-id"), "");
+                a.namespace = asString(raw.get("namespace"), "");
+                a.sourceType = asString(raw.get("source-type"), "");
+                a.jobId = raw.containsKey("job-id") && raw.get("job-id") == null ? null : asString(raw.get("job-id"), "");
+                a.description = raw.containsKey("description") && raw.get("description") == null ? null : asString(raw.get("description"), "");
+                a.index = (int) asLong(raw.get("index"), 0L);
+                a.requested = (int) asLong(raw.get("requested"), 0L);
+                a.playerUuid = asString(raw.get("player-uuid"), "");
+                a.playerName = asString(raw.get("player-name"), "");
+                a.outcomeKind = asString(raw.get("outcome-kind"), "");
+                a.tier = asString(raw.get("tier"), "");
+                a.displayName = asString(raw.get("display-name"), "");
+                a.submissionItem = asBool(raw.get("submission-item"), false);
+                a.fallback = asBool(raw.get("fallback"), false);
+                a.completedAt = asLong(raw.get("completed-at"), 0L);
+                data.addonDraws.add(a);
+            } catch (Exception ex) {
+                plugin.getLogger().warning("读取附属赠抽审计记录失败，已跳过一条: " + ex);
+            }
+        }
+        for (Map<?, ?> raw : y.getMapList("addon.packet-grants")) {
+            try {
+                GameData.PacketGrant g = new GameData.PacketGrant();
+                g.packetId = asString(raw.get("packet-id"), "");
+                g.namespace = asString(raw.get("namespace"), "");
+                g.description = asString(raw.get("description"), "");
+                g.lucky = asBool(raw.get("lucky"), false);
+                g.totalUnits = (int) asLong(raw.get("total-units"), 0L);
+                g.eligibleCount = (int) asLong(raw.get("eligible-count"), 0L);
+                g.shares = (int) asLong(raw.get("shares"), 0L);
+                g.allocatedUnits = (int) asLong(raw.get("allocated-units"), 0L);
+                g.inventoryUnits = (int) asLong(raw.get("inventory-units"), 0L);
+                g.droppedUnits = (int) asLong(raw.get("dropped-units"), 0L);
+                g.failedUnits = (int) asLong(raw.get("failed-units"), 0L);
+                g.status = asString(raw.get("status"), "");
+                g.createdAt = asLong(raw.get("created-at"), 0L);
+                g.updatedAt = asLong(raw.get("updated-at"), 0L);
+                g.completedAt = asLong(raw.get("completed-at"), 0L);
+                Object sharesRaw = raw.get("shares");
+                if (sharesRaw instanceof List) {
+                    for (Object one : (List<?>) sharesRaw) {
+                        if (!(one instanceof Map)) {
+                            continue;
+                        }
+                        Map<?, ?> sm = (Map<?, ?>) one;
+                        GameData.PacketShare s = new GameData.PacketShare();
+                        s.playerUuid = asString(sm.get("player-uuid"), "");
+                        s.playerName = asString(sm.get("player-name"), "");
+                        s.shareOrder = (int) asLong(sm.get("share-order"), 0L);
+                        s.allocatedUnits = (int) asLong(sm.get("allocated-units"), 0L);
+                        s.allocatedStacks = (int) asLong(sm.get("allocated-stacks"), 0L);
+                        s.inventoryUnits = (int) asLong(sm.get("inventory-units"), 0L);
+                        s.droppedUnits = (int) asLong(sm.get("dropped-units"), 0L);
+                        s.failedUnits = (int) asLong(sm.get("failed-units"), 0L);
+                        s.status = asString(sm.get("status"), "");
+                        s.errorCode = asString(sm.get("error-code"), "");
+                        s.errorMessage = asString(sm.get("error-message"), "");
+                        s.deliveredAt = asLong(sm.get("delivered-at"), 0L);
+                        Object blobs = sm.get("item-blobs");
+                        if (blobs instanceof List) {
+                            for (Object o : (List<?>) blobs) {
+                                s.itemBlobs.add(String.valueOf(o));
+                            }
+                        }
+                        Object summaries = sm.get("item-summaries");
+                        if (summaries instanceof List) {
+                            for (Object o : (List<?>) summaries) {
+                                s.itemSummaries.add(String.valueOf(o));
+                            }
+                        }
+                        g.sharesList.add(s);
+                    }
+                }
+                data.packetGrants.add(g);
+            } catch (Exception ex) {
+                plugin.getLogger().warning("读取附属受限红包审计记录失败，已跳过一条: " + ex);
+            }
+        }
+    }
+
+    private void saveAddonState(YamlConfiguration y) {
+        List<Map<String, Object>> draws = new ArrayList<Map<String, Object>>();
+        for (GameData.AddonDrawAudit a : data.addonDraws) {
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("receipt-id", a.receiptId);
+            m.put("grant-id", a.grantId);
+            m.put("namespace", a.namespace);
+            m.put("source-type", a.sourceType);
+            m.put("job-id", a.jobId);
+            m.put("description", a.description);
+            m.put("index", a.index);
+            m.put("requested", a.requested);
+            m.put("player-uuid", a.playerUuid);
+            m.put("player-name", a.playerName);
+            m.put("outcome-kind", a.outcomeKind);
+            m.put("tier", a.tier);
+            m.put("display-name", a.displayName);
+            m.put("submission-item", a.submissionItem);
+            m.put("fallback", a.fallback);
+            m.put("completed-at", a.completedAt);
+            draws.add(m);
+        }
+        y.set("addon.draws", draws);
+        List<Map<String, Object>> grants = new ArrayList<Map<String, Object>>();
+        for (GameData.PacketGrant g : data.packetGrants) {
+            Map<String, Object> m = new LinkedHashMap<String, Object>();
+            m.put("packet-id", g.packetId);
+            m.put("namespace", g.namespace);
+            m.put("description", g.description == null ? "" : g.description);
+            m.put("lucky", g.lucky);
+            m.put("total-units", g.totalUnits);
+            m.put("eligible-count", g.eligibleCount);
+            m.put("shares", g.shares);
+            m.put("allocated-units", g.allocatedUnits);
+            m.put("inventory-units", g.inventoryUnits);
+            m.put("dropped-units", g.droppedUnits);
+            m.put("failed-units", g.failedUnits);
+            m.put("status", g.status == null ? "" : g.status);
+            m.put("created-at", g.createdAt);
+            m.put("updated-at", g.updatedAt);
+            m.put("completed-at", g.completedAt);
+            List<Map<String, Object>> shares = new ArrayList<Map<String, Object>>();
+            for (GameData.PacketShare s : g.sharesList) {
+                Map<String, Object> sm = new LinkedHashMap<String, Object>();
+                sm.put("player-uuid", s.playerUuid == null ? "" : s.playerUuid);
+                sm.put("player-name", s.playerName == null ? "" : s.playerName);
+                sm.put("share-order", s.shareOrder);
+                sm.put("allocated-units", s.allocatedUnits);
+                sm.put("allocated-stacks", s.allocatedStacks);
+                sm.put("inventory-units", s.inventoryUnits);
+                sm.put("dropped-units", s.droppedUnits);
+                sm.put("failed-units", s.failedUnits);
+                sm.put("status", s.status == null ? "" : s.status);
+                sm.put("error-code", s.errorCode == null ? "" : s.errorCode);
+                sm.put("error-message", s.errorMessage == null ? "" : s.errorMessage);
+                sm.put("delivered-at", s.deliveredAt);
+                sm.put("item-blobs", new ArrayList<String>(s.itemBlobs));
+                sm.put("item-summaries", new ArrayList<String>(s.itemSummaries));
+                shares.add(sm);
+            }
+            m.put("shares", shares);
+            grants.add(m);
+        }
+        y.set("addon.packet-grants", grants);
     }
 
     private static long asLong(Object value, long def) {
