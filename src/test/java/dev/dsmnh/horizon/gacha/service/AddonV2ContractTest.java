@@ -21,6 +21,10 @@ import java.util.UUID;
 
 import org.junit.Test;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
 import dev.dsmnh.horizon.gacha.api.BonusDrawMode;
 import dev.dsmnh.horizon.gacha.api.BonusDrawRequest;
 import dev.dsmnh.horizon.gacha.api.BonusGrantRequest;
@@ -34,6 +38,7 @@ import dev.dsmnh.horizon.gacha.data.PoolItem;
 import dev.dsmnh.horizon.gacha.model.BuffPick;
 import dev.dsmnh.horizon.gacha.model.DrawOutcome;
 import dev.dsmnh.horizon.gacha.model.Tier;
+import dev.dsmnh.horizon.gacha.util.ChatButtons;
 
 /** v2 纯约定测试：模式指纹、年兽大乐透抽取守恒、传送按钮与血条参数、TTL 边界。 */
 public final class AddonV2ContractTest {
@@ -269,5 +274,41 @@ public final class AddonV2ContractTest {
         assertNotEquals(h1, h2);
         assertEquals(h1, h3);
         assertFalse(h1.isEmpty());
+    }
+    @Test
+    public void plainTeleportLabelProducesVisibleClickableButtonJson() {
+        assertEquals("§6§l【§e§l一键传送§6§l】", AnnouncementService.displayButtonLabel("一键传送"));
+        assertEquals("§6§l【§e§l一键传送§6§l】", AnnouncementService.displayButtonLabel(null));
+        assertEquals("§6§l【§e§l一键传送§6§l】", AnnouncementService.displayButtonLabel(""));
+        assertEquals("§a[抽卡]", AnnouncementService.displayButtonLabel("§a[抽卡]"));
+        String command = "/horizonmobs tp " + TOKEN;
+        String raw = ChatButtons.json("集结讨伐年兽", AnnouncementService.displayButtonLabel("一键传送"), command, "点击前往年兽所在位置");
+        JsonObject root = new JsonParser().parse(raw).getAsJsonObject();
+        assertTrue(root.get("text").getAsString().isEmpty());
+        StringBuilder clickableText = new StringBuilder();
+        int clickableParts = 0;
+        boolean sawYellowBoldLabel = false;
+        for (JsonElement element : root.getAsJsonArray("extra")) {
+            JsonObject part = element.getAsJsonObject();
+            String text = part.get("text").getAsString();
+            assertFalse("旧版颜色码不应泄漏到客户端文本", text.contains("§"));
+            if (!part.has("clickEvent")) {
+                assertEquals("集结讨伐年兽", text);
+                continue;
+            }
+            clickableParts++;
+            clickableText.append(text);
+            assertEquals("run_command", part.getAsJsonObject("clickEvent").get("action").getAsString());
+            assertEquals(command, part.getAsJsonObject("clickEvent").get("value").getAsString());
+            assertEquals("点击前往年兽所在位置", part.getAsJsonObject("hoverEvent").getAsJsonObject("value").get("text").getAsString());
+            if ("一键传送".equals(text)) {
+                sawYellowBoldLabel = true;
+                assertEquals("yellow", part.get("color").getAsString());
+                assertTrue(part.get("bold").getAsBoolean());
+            }
+        }
+        assertEquals(" 【一键传送】", clickableText.toString());
+        assertEquals(4, clickableParts);
+        assertTrue("按钮正文必须带高对比的亮黄粗体样式", sawYellowBoldLabel);
     }
 }

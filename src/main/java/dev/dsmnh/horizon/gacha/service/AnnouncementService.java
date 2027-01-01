@@ -97,6 +97,13 @@ public final class AnnouncementService {
         return new TeleportAnnouncementReceipt(true, local, remote, id, null, null, token, expiresAt);
     }
 
+    /** 纯文本按钮标签由 Gacha 统一套用节庆金框亮黄粗体；已有颜色的标签保持原样。 */
+    static String displayButtonLabel(String label) {
+        String value = label == null || label.isEmpty() ? "一键传送" : label;
+        if (value.indexOf('§') < 0) { value = "§6§l【§e§l" + value + "§6§l】"; }
+        return value;
+    }
+
     private static void broadcast(Announcement announcement, String token, String label, String hover) {
         if (token == null) {
             broadcastPlain(announcement);
@@ -109,7 +116,9 @@ public final class AnnouncementService {
         for (int i = 0; i < announcement.lines.size(); i++) {
             String line = announcement.lines.get(i);
             if (i == announcement.lines.size() - 1) {
-                ChatButtons.broadcastWithButton(line, label, command, hover);
+                // 附属插件提交的按钮标签是纯文本（不含 §）。裸文字追加在句尾极不显眼，
+                // 统一渲染成金色括号、亮黄色粗体，确保玩家一眼认出可点击的传送按钮。
+                ChatButtons.broadcastWithButton(line, displayButtonLabel(label), command, hover);
             } else {
                 Bukkit.broadcastMessage(line);
             }
