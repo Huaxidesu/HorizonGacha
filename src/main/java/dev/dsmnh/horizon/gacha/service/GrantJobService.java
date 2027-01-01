@@ -19,6 +19,7 @@ import dev.dsmnh.horizon.gacha.api.BonusGrantJobView;
 import dev.dsmnh.horizon.gacha.api.BonusGrantRequest;
 import dev.dsmnh.horizon.gacha.api.BonusGrantSubmitResult;
 import dev.dsmnh.horizon.gacha.api.BonusGrantTargetView;
+import dev.dsmnh.horizon.gacha.api.BonusDrawMode;
 import dev.dsmnh.horizon.gacha.api.BonusSourceType;
 import dev.dsmnh.horizon.gacha.api.DrawReceipt;
 import dev.dsmnh.horizon.gacha.api.JobState;
@@ -80,6 +81,7 @@ public final class GrantJobService {
         int attempts;
         String namespace;
         String description;
+        BonusDrawMode mode;
     }
 
     // ------------------------------------------------------------------ 提交与幂等
@@ -163,7 +165,7 @@ public final class GrantJobService {
                     }
                     String jobId = UUID.randomUUID().toString();
                     long expiresAt = now + normalized.ttlSeconds * 1000L;
-                    String jobSql = "INSERT INTO " + db.table("grant_jobs") + " (job_id,group_id,namespace,idempotency_key,request_hash,description,global_draws,ttl_seconds,ignored_damage_candidates,created_at,expires_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)";
+                    String jobSql = "INSERT INTO " + db.table("grant_jobs") + " (job_id,group_id,namespace,idempotency_key,request_hash,description,global_draws,ttl_seconds,ignored_damage_candidates,created_at,expires_at,updated_at,draw_mode) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)";
                     try (PreparedStatement job = c.prepareStatement(jobSql)) {
                         job.setString(1, jobId);
                         job.setString(2, group.getGroupId());
@@ -177,6 +179,7 @@ public final class GrantJobService {
                         job.setLong(10, now);
                         job.setLong(11, expiresAt);
                         job.setLong(12, now);
+                        job.setString(13, normalized.mode.name());
                         job.executeUpdate();
                     }
                     if (!targets.isEmpty()) {
@@ -262,7 +265,7 @@ public final class GrantJobService {
             @Override
             public BonusGrantJobView apply(Connection c) throws Exception {
                 String jobWhere = jobId != null ? "job_id=?" : "idempotency_key=?";
-                String sql = "SELECT job_id,namespace,idempotency_key,description,created_at,expires_at,updated_at,global_draws,ttl_seconds FROM " + db.table("grant_jobs") + " WHERE group_id=? AND namespace=? AND " + jobWhere;
+                String sql = "SELECT job_id,namespace,idempotency_key,description,created_at,expires_at,updated_at,global_draws,ttl_seconds,draw_mode FROM " + db.table("grant_jobs") + " WHERE group_id=? AND namespace=? AND " + jobWhere;
                 String actualJobId;
                 String gotNamespace;
                 String gotKey;
@@ -272,6 +275,7 @@ public final class GrantJobService {
                 long updatedAt;
                 int globalDraws;
                 int ttlSeconds;
+                BonusDrawMode jobMode;
                 try (PreparedStatement ps = c.prepareStatement(sql)) {
                     ps.setString(1, plugin.getGroup().getGroupId());
                     ps.setString(2, namespace);
@@ -289,6 +293,8 @@ public final class GrantJobService {
                         updatedAt = rs.getLong(7);
                         globalDraws = rs.getInt(8);
                         ttlSeconds = rs.getInt(9);
+                        String rawMode = rs.getString(10);
+                        jobMode = BonusDrawMode.valueOf(rawMode == null ? "STANDARD" : rawMode.toUpperCase(Locale.ROOT));
                     }
                 }
                 List<BonusGrantTargetView> targets = new ArrayList<BonusGrantTargetView>();
@@ -327,7 +333,7 @@ public final class GrantJobService {
                 JobState jobState = AddonValidation.deriveJobState(targetCount, states, deliveredDraws);
                 return new BonusGrantJobView(actualJobId, gotNamespace, gotKey, description, createdAt, expiresAt,
                         updatedAt, globalDraws, ttlSeconds, targetCount, pending, processing, deliveredTargets, partial,
-                        failedTargets, expired, needsReview, requestedDraws, deliveredDraws, failedDraws, jobState, targets);
+                        failedTargets, expired, needsReview, requestedDraws, deliveredDraws, failedDraws, jobState, targets, jobMode);
             }
         });
     }
@@ -403,7 +409,7 @@ public final class GrantJobService {
             @Override
             public List<ClaimCandidate> apply(Connection c) throws Exception {
                 List<ClaimCandidate> out = new ArrayList<ClaimCandidate>();
-                String sql = "SELECT t.job_id,t.player_uuid,t.requested_draws,t.global_draws,t.damage_draws,t.attempts,j.namespace,j.description FROM " + db.table("grant_targets") + " t INNER JOIN " + db.table("grant_jobs") + " j ON j.job_id=t.job_id WHERE j.group_id=? AND t.state='pending' AND j.expires_at>? ORDER BY j.created_at ASC,t.ordinal ASC LIMIT 200";
+                String sql = "SELECT t.job_id,t.player_uuid,t.requested_draws,t.global_draws,t.damage_draws,t.attempts,j.namespace,j.description,j.draw_mode FROM " + db.table("grant_targets") + " t INNER JOIN " + db.table("grant_jobs") + " j ON j.job_id=t.job_id WHERE j.group_id=? AND t.state='pending' AND j.expires_at>? ORDER BY j.created_at ASC,t.ordinal ASC LIMIT 200";
                 try (PreparedStatement ps = c.prepareStatement(sql)) {
                     ps.setString(1, gid);
                     ps.setLong(2, at);
@@ -418,6 +424,8 @@ public final class GrantJobService {
                             cc.attempts = rs.getInt(6);
                             cc.namespace = rs.getString(7);
                             cc.description = rs.getString(8);
+                            String rawMode = rs.getString(9);
+                            cc.mode = BonusDrawMode.valueOf(rawMode == null ? "STANDARD" : rawMode.toUpperCase(Locale.ROOT));
                             out.add(cc);
                         }
                     }
@@ -458,7 +466,7 @@ public final class GrantJobService {
             for (int i = 1; i <= cc.requestedDraws; i++) {
                 BonusSourceType sourceType = i <= cc.globalDraws ? BonusSourceType.YEAR_BEAST_GLOBAL : BonusSourceType.YEAR_BEAST_DAMAGE;
                 DrawReceipt receipt = plugin.getAddonDraws().grantOne(cc.namespace, i, cc.requestedDraws, sourceType,
-                        cc.description == null ? "" : cc.description, cc.jobId, grantId, player);
+                        cc.description == null ? "" : cc.description, cc.jobId, grantId, player, cc.mode);
                 receipts.add(receipt);
             }
         } catch (Throwable t) {

@@ -9,6 +9,7 @@ import org.bukkit.entity.Player;
 
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
 import dev.dsmnh.horizon.gacha.api.BonusDrawRequest;
+import dev.dsmnh.horizon.gacha.api.BonusDrawMode;
 import dev.dsmnh.horizon.gacha.api.BonusDrawResult;
 import dev.dsmnh.horizon.gacha.api.BonusSourceType;
 import dev.dsmnh.horizon.gacha.api.DrawOutcomeKind;
@@ -39,7 +40,7 @@ public final class AddonDrawService {
         int delivered = 0;
         int failed = 0;
         for (int i = 1; i <= request.count; i++) {
-            DrawReceipt receipt = grantOne(namespace, i, request.count, request.sourceType, description, null, grantId, target);
+            DrawReceipt receipt = grantOne(namespace, i, request.count, request.sourceType, description, null, grantId, target, request.mode);
             receipts.add(receipt);
             if (receipt.delivered) {
                 delivered++;
@@ -53,14 +54,27 @@ public final class AddonDrawService {
     /** 群组任务执行器在主线程逐次调用。 */
     public DrawReceipt grantOne(String namespace, int index, int requested, BonusSourceType sourceType, String description,
             String jobId, String grantId, Player target) {
+        return grantOne(namespace, index, requested, sourceType, description, jobId, grantId, target, BonusDrawMode.STANDARD);
+    }
+
+    /** mode=POOL_ONLY 时仅选择抽卡池投稿物品；空池明确失败，绝不生成 buff。 */
+    public DrawReceipt grantOne(String namespace, int index, int requested, BonusSourceType sourceType, String description,
+            String jobId, String grantId, Player target, BonusDrawMode mode) {
         long now = System.currentTimeMillis();
         if (target == null || !target.isOnline()) {
             return new DrawReceipt(index, sourceType, false, null, null, null, false, false,
                     AddonValidation.TARGET_OFFLINE, "目标玩家不存在或已离线", now);
         }
+        BonusDrawMode effectiveMode = mode == null ? BonusDrawMode.STANDARD : mode;
         DrawOutcome planned;
         try {
-            planned = plugin.getGacha().randomOutcome();
+            planned = effectiveMode == BonusDrawMode.POOL_ONLY ? plugin.getGacha().randomPoolOnlyOutcome()
+                    : (effectiveMode == BonusDrawMode.POSITIVE_MIX ? plugin.getGacha().randomPositiveMixOutcome()
+                            : plugin.getGacha().randomOutcome());
+            if (effectiveMode == BonusDrawMode.POOL_ONLY && planned == null) {
+                return new DrawReceipt(index, sourceType, false, null, null, null, false, false,
+                        AddonValidation.POOL_EMPTY, "抽卡池暂无投稿物品，未发放奖励", System.currentTimeMillis());
+            }
         } catch (Throwable t) {
             plugin.getLogger().severe("附属赠抽第 " + index + " 次随机抽取异常: " + t);
             return new DrawReceipt(index, sourceType, false, null, null, null, false, false,
@@ -69,7 +83,7 @@ public final class AddonDrawService {
         String receiptId = UUID.randomUUID().toString();
         try {
             GachaService.AddonGrantContext ctx = new GachaService.AddonGrantContext(namespace == null ? "" : namespace, grantId, receiptId,
-                    sourceType, jobId, index, requested, description);
+                    sourceType, jobId, index, requested, description, effectiveMode);
             GachaService.AddonGrantExecution execution = plugin.getGacha().grantAddonDraw(target, planned, ctx);
             return toReceipt(index, sourceType, planned, execution);
         } catch (Throwable t) {
@@ -80,7 +94,9 @@ public final class AddonDrawService {
     }
 
     private DrawReceipt toReceipt(int index, BonusSourceType sourceType, DrawOutcome planned, GachaService.AddonGrantExecution execution) {
-        DrawOutcome actual = execution.actualOutcome != null ? execution.actualOutcome : planned;
+        boolean poolFailure = AddonValidation.POOL_EMPTY.equals(execution.errorCode)
+                || AddonValidation.POOL_CARD_UNAVAILABLE.equals(execution.errorCode);
+        DrawOutcome actual = execution.actualOutcome != null ? execution.actualOutcome : (poolFailure ? null : planned);
         return receiptFromPlanned(index, sourceType, actual, execution.delivered, execution.fallback,
                 execution.errorCode, execution.errorMessage, execution.completedAt);
     }

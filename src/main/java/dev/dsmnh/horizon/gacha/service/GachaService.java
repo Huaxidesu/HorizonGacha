@@ -15,6 +15,7 @@ import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
 
 import dev.dsmnh.horizon.gacha.HorizonGachaPlugin;
+import dev.dsmnh.horizon.gacha.api.BonusDrawMode;
 import dev.dsmnh.horizon.gacha.api.BonusSourceType;
 import dev.dsmnh.horizon.gacha.api.DrawOutcomeKind;
 import dev.dsmnh.horizon.gacha.data.GameData;
@@ -49,12 +50,19 @@ public final class GachaService {
         public final int index;
         public final int requested;
         public final String description;
+        public final BonusDrawMode mode;
 
         public AddonGrantContext(String namespace, String grantId, String receiptId, BonusSourceType sourceType,
                 String jobId, int index, int requested, String description) {
+            this(namespace, grantId, receiptId, sourceType, jobId, index, requested, description, BonusDrawMode.STANDARD);
+        }
+
+        public AddonGrantContext(String namespace, String grantId, String receiptId, BonusSourceType sourceType,
+                String jobId, int index, int requested, String description, BonusDrawMode mode) {
             this.namespace = namespace; this.grantId = grantId; this.receiptId = receiptId;
             this.sourceType = sourceType; this.jobId = jobId; this.index = index;
             this.requested = requested; this.description = description;
+            this.mode = mode == null ? BonusDrawMode.STANDARD : mode;
         }
     }
 
@@ -197,6 +205,49 @@ public final class GachaService {
         return bucket.get(random.nextInt(bucket.size()));
     }
 
+    /** POOL_ONLY：仅在有库存的抽卡池档位间按原始权重归一化抽档，再在该档 active 投稿中等概率抽一张；空池返回 null。 */
+    public DrawOutcome randomPoolOnlyOutcome() {
+        List<Tier> tiers = new ArrayList<Tier>();
+        Map<Tier, List<PoolItem>> buckets = new EnumMap<Tier, List<PoolItem>>(Tier.class);
+        int totalWeight = 0;
+        for (Tier tier : Tier.values()) {
+            List<PoolItem> cards = plugin.getPoolItems().cardsForTier(PoolItem.CHANNEL_GACHA, tier);
+            if (cards != null && !cards.isEmpty()) {
+                tiers.add(tier);
+                buckets.put(tier, cards);
+                totalWeight += tier.getWeight();
+            }
+        }
+        if (tiers.isEmpty() || totalWeight <= 0) {
+            return null;
+        }
+        int roll = random.nextInt(totalWeight);
+        Tier chosen = tiers.get(tiers.size() - 1);
+        int acc = 0;
+        for (Tier tier : tiers) {
+            acc += tier.getWeight();
+            if (roll < acc) {
+                chosen = tier;
+                break;
+            }
+        }
+        List<PoolItem> bucket = buckets.get(chosen);
+        PoolItem card = bucket.get(random.nextInt(bucket.size()));
+        return new DrawOutcome(null, card);
+    }
+
+    /** POSITIVE_MIX：只在本档正面药水增益与 active 抽卡池投稿之间按档位权重混合；空池仍返回正面增益。 */
+    public DrawOutcome randomPositiveMixOutcome() {
+        List<PoolItem> cards = new ArrayList<PoolItem>();
+        for (Tier tier : Tier.values()) {
+            List<PoolItem> bucket = plugin.getPoolItems().cardsForTier(PoolItem.CHANNEL_GACHA, tier);
+            if (bucket != null) {
+                cards.addAll(bucket);
+            }
+        }
+        return PositiveMix.pick(cards, random);
+    }
+
     /** 先按档位权重抽档，再在该档内置 buff 与玩家投稿物品中等概率抽一个。 */
     public DrawOutcome randomOutcome() {
         Tier tier = Tier.draw(random);
@@ -301,6 +352,68 @@ public final class GachaService {
         if (planned == null || (!planned.isCard() && planned.pick == null) || (planned.isCard() && planned.card == null)) {
             return new AddonGrantExecution(planned, false, false, planned != null && planned.isCard(),
                     AddonValidation.INTERNAL_ERROR, "抽卡结果为空的内部错误", started);
+        }
+        if (ctx.mode == BonusDrawMode.POSITIVE_MIX) {
+            boolean fallback = false;
+            if (planned.isCard()) {
+                PoolItem card = planned.card;
+                boolean groupActive = plugin.getGroup() != null && plugin.getGroup().isActive();
+                boolean claimed = true;
+                if (groupActive) {
+                    claimed = plugin.getGroup().claimGachaCard(card, target, true);
+                } else {
+                    plugin.getPoolItems().removeForDraw(card);
+                }
+                if (claimed) {
+                    PoolItemService.DeliveryResult delivery = plugin.getPoolItems().giveItem(target, card.item);
+                    if (delivery != null && delivery.fullyDelivered()) {
+                        long deliveredAt = System.currentTimeMillis();
+                        recordAddonSuccess(target, planned, ctx, false, deliveredAt);
+                        return new AddonGrantExecution(planned, true, false, true, null, null, deliveredAt);
+                    }
+                    // 投稿已领用但未能完整送达：以随机正面增益补偿，实际回执为 BUFF + fallback，不报告未送达的投稿为成功。
+                    fallback = true;
+                } else {
+                    // 跨服并发已被其他请求领走：不重复发该投稿，改发随机正面增益（仍是有效奖励）。
+                    fallback = true;
+                }
+            }
+            BuffPick positive = (!planned.isCard() && planned.pick != null && planned.pick.isPositivePotion())
+                    ? planned.pick : PositiveMix.anyPositive(random);
+            if (planned.isCard() || positive != planned.pick) {
+                fallback = true;
+            }
+            DrawOutcome actual = new DrawOutcome(positive, null);
+            applyPick(positive, target);
+            announceTitles(positive, target.getName());
+            long now = System.currentTimeMillis();
+            recordAddonSuccess(target, actual, ctx, fallback, now);
+            return new AddonGrantExecution(actual, true, fallback, false, null, null, now);
+        }
+        if (ctx.mode == BonusDrawMode.POOL_ONLY) {
+            if (!planned.isCard()) {
+                return new AddonGrantExecution(null, false, false, false, AddonValidation.POOL_EMPTY,
+                        "抽卡池暂无投稿物品，未发放奖励", System.currentTimeMillis());
+            }
+            PoolItem card = planned.card;
+            boolean groupActive = plugin.getGroup() != null && plugin.getGroup().isActive();
+            if (groupActive) {
+                if (!plugin.getGroup().claimGachaCard(card, target, true)) {
+                    return new AddonGrantExecution(null, false, false, false, AddonValidation.POOL_CARD_UNAVAILABLE,
+                            "该投稿物品已被其他请求领取，不重抽也不回退内置效果", System.currentTimeMillis());
+                }
+            } else {
+                plugin.getPoolItems().removeForDraw(card);
+            }
+            PoolItemService.DeliveryResult delivery = plugin.getPoolItems().giveItem(target, card.item);
+            if (delivery == null || !delivery.fullyDelivered()) {
+                String code = delivery != null && delivery.errorCode != null ? delivery.errorCode : "DELIVERY_FAILED";
+                String text = delivery != null && delivery.errorMessage != null ? delivery.errorMessage : "物品未能完整送达";
+                return new AddonGrantExecution(planned, false, false, true, code, text, System.currentTimeMillis());
+            }
+            long now = System.currentTimeMillis();
+            recordAddonSuccess(target, planned, ctx, false, now);
+            return new AddonGrantExecution(planned, true, false, true, null, null, now);
         }
         if (planned.isCard()) {
             PoolItem card = planned.card;

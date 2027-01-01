@@ -70,6 +70,8 @@ group:
   enabled: false
   group-id: "main"
   server-id: "backend-1"
+  # BungeeCord 中此后端的服务器名（用于一键传送的 Connect）；留空则使用 server-id
+  bungee-server-name: ""
   # 是否让同一玩家的自助抽卡每日次数与冷却在群组内共享
   shared-daily-limit: true
   # 跨服公告/发奖队列的轮询间隔（tick，20 tick = 1 秒）

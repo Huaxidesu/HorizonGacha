@@ -115,7 +115,11 @@ public final class ChatButtons {
     }
 
     public static String json(String text, String buttonLabel, String command) {
-        String hover = "点击执行 " + command;
+        return json(text, buttonLabel, command, "点击执行 " + command);
+    }
+
+    /** 使用调用方提供的纯文本悬停说明。 */
+    public static String json(String text, String buttonLabel, String command, String hover) {
         StringBuilder sb = new StringBuilder();
         sb.append("{\"text\":\"\",\"extra\":[");
         boolean first = true;
@@ -161,6 +165,10 @@ public final class ChatButtons {
 
     public static void broadcastWithButton(String text, String buttonLabel, String command) {
         broadcastJson(json(text, buttonLabel, command));
+    }
+
+    public static void broadcastWithButton(String text, String buttonLabel, String command, String hover) {
+        broadcastJson(json(text, buttonLabel, command, hover));
     }
 
     public static String escape(String s) {

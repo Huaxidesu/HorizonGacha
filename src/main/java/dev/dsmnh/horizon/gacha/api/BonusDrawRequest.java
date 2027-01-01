@@ -5,10 +5,16 @@ public final class BonusDrawRequest {
     public final int count;
     public final BonusSourceType sourceType;
     public final String description;
+    public final BonusDrawMode mode;
 
     public BonusDrawRequest(int count, BonusSourceType sourceType, String description) {
+        this(count, sourceType, description, BonusDrawMode.STANDARD);
+    }
+
+    public BonusDrawRequest(int count, BonusSourceType sourceType, String description, BonusDrawMode mode) {
         this.count = count;
         this.sourceType = sourceType;
         this.description = description;
+        this.mode = mode;
     }
 }

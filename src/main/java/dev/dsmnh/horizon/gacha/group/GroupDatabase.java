@@ -23,7 +23,7 @@ public final class GroupDatabase {
         T apply(Connection connection) throws Exception;
     }
 
-    public static final int SCHEMA_VERSION = 5;
+    public static final int SCHEMA_VERSION = 6;
 
     private final HorizonGachaPlugin plugin;
     private final String host;
@@ -265,7 +265,7 @@ public final class GroupDatabase {
                 + "job_id CHAR(36) NOT NULL PRIMARY KEY, group_id VARCHAR(64) NOT NULL, namespace VARCHAR(64) NOT NULL, "
                 + "idempotency_key VARCHAR(128) NOT NULL, request_hash CHAR(64) NOT NULL, description VARCHAR(256), "
                 + "global_draws INT NOT NULL DEFAULT 0, ttl_seconds INT NOT NULL DEFAULT 120, "
-                + "ignored_damage_candidates INT NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, "
+                + "ignored_damage_candidates INT NOT NULL DEFAULT 0, draw_mode VARCHAR(16) NOT NULL DEFAULT 'STANDARD', created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, "
                 + "UNIQUE KEY uq_grant_jobs_request(group_id, namespace, idempotency_key), "
                 + "KEY idx_grant_jobs_group(group_id, expires_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         ddls.add("CREATE TABLE IF NOT EXISTS " + table("grant_targets") + " ("
@@ -291,6 +291,26 @@ public final class GroupDatabase {
                 + "dropped_units INT NOT NULL DEFAULT 0, failed_units INT NOT NULL DEFAULT 0, status VARCHAR(16) NOT NULL, "
                 + "items MEDIUMTEXT, item_summaries TEXT, error_code VARCHAR(64), error_message VARCHAR(512), delivered_at BIGINT NOT NULL DEFAULT 0, "
                 + "PRIMARY KEY(packet_id, player_uuid), KEY idx_packet_shares_packet(packet_id), KEY idx_packet_shares_player(player_uuid)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        ddls.add("CREATE TABLE IF NOT EXISTS " + table("addon_lotteries") + " ("
+                + "lottery_id CHAR(36) NOT NULL PRIMARY KEY, group_id VARCHAR(64) NOT NULL, namespace VARCHAR(64) NOT NULL, "
+                + "idempotency_key VARCHAR(128) NOT NULL, request_hash CHAR(64) NOT NULL, description VARCHAR(128), "
+                + "participant_count INT NOT NULL, shares INT NOT NULL, awarded_items INT NOT NULL, awarded_buffs INT NOT NULL DEFAULT 0, unfilled_shares INT NOT NULL, "
+                + "announced TINYINT(1) NOT NULL DEFAULT 0, created_at BIGINT NOT NULL, completed_at BIGINT NOT NULL, result_json MEDIUMTEXT, "
+                + "UNIQUE KEY uq_addon_lottery_request(group_id, namespace, idempotency_key), KEY idx_addon_lottery_group(group_id, created_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        ddls.add("CREATE TABLE IF NOT EXISTS " + table("addon_teleports") + " ("
+                + "token CHAR(36) NOT NULL PRIMARY KEY, group_id VARCHAR(64) NOT NULL, namespace VARCHAR(64) NOT NULL, "
+                + "source_server VARCHAR(64) NOT NULL, target_key VARCHAR(256) NOT NULL, button_label VARCHAR(64) NOT NULL, button_hover VARCHAR(128) NOT NULL, "
+                + "created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, KEY idx_addon_teleport_expiry(expires_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        ddls.add("CREATE TABLE IF NOT EXISTS " + table("addon_teleport_tickets") + " ("
+                + "token CHAR(36) NOT NULL, player_uuid CHAR(36) NOT NULL, group_id VARCHAR(64) NOT NULL, namespace VARCHAR(64) NOT NULL, "
+                + "source_server VARCHAR(64) NOT NULL, target_key VARCHAR(256) NOT NULL, button_label VARCHAR(64) NOT NULL, button_hover VARCHAR(128) NOT NULL, "
+                + "created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL, claimed_at BIGINT NOT NULL DEFAULT 0, "
+                + "PRIMARY KEY(token, player_uuid), KEY idx_addon_ticket_player(player_uuid, expires_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        ddls.add("CREATE TABLE IF NOT EXISTS " + table("addon_bossbars") + " ("
+                + "group_id VARCHAR(64) NOT NULL, bar_id VARCHAR(128) NOT NULL, namespace VARCHAR(64) NOT NULL, owner_server VARCHAR(64) NOT NULL, "
+                + "title VARCHAR(128) NOT NULL, current_value DOUBLE NOT NULL, max_value DOUBLE NOT NULL, color VARCHAR(16) NOT NULL, "
+                + "revision BIGINT NOT NULL, ttl_seconds INT NOT NULL, expires_at BIGINT NOT NULL, updated_at BIGINT NOT NULL, "
+                + "PRIMARY KEY(group_id, bar_id), KEY idx_addon_bossbars_expiry(group_id, expires_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         try (Connection c = borrow(); Statement st = c.createStatement()) {
             for (String ddl : ddls) {
                 st.executeUpdate(ddl);
@@ -310,6 +330,16 @@ public final class GroupDatabase {
                         // 2.3.4：投稿时可选择「本次大乐透开奖」必发，pool_items 增加 guaranteed 标记。
                         try (Statement alter = c.createStatement()) {
                             alter.executeUpdate("ALTER TABLE " + table("pool_items") + " ADD COLUMN guaranteed TINYINT(1) NOT NULL DEFAULT 0");
+                        } catch (SQLException ex) {
+                            if (ex.getErrorCode() != 1060) {
+                                throw ex;
+                            }
+                        }
+                    }
+                    if (version < 6) {
+                        // 2.6.0：群组赠抽任务持久化抽奖模式；旧任务视为 STANDARD。
+                        try (Statement alter = c.createStatement()) {
+                            alter.executeUpdate("ALTER TABLE " + table("grant_jobs") + " ADD COLUMN draw_mode VARCHAR(16) NOT NULL DEFAULT 'STANDARD'");
                         } catch (SQLException ex) {
                             if (ex.getErrorCode() != 1060) {
                                 throw ex;

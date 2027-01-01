@@ -12,14 +12,21 @@ public final class BonusGrantRequest {
     public final Map<UUID, Integer> damageBonusByUuid;
     public final String description;
     public final int ttlSeconds;
+    public final BonusDrawMode mode;
 
     public BonusGrantRequest(String idempotencyKey, int globalDraws, Map<UUID, Integer> damageBonusByUuid,
             String description, int ttlSeconds) {
+        this(idempotencyKey, globalDraws, damageBonusByUuid, description, ttlSeconds, BonusDrawMode.STANDARD);
+    }
+
+    public BonusGrantRequest(String idempotencyKey, int globalDraws, Map<UUID, Integer> damageBonusByUuid,
+            String description, int ttlSeconds, BonusDrawMode mode) {
         this.idempotencyKey = idempotencyKey;
         this.globalDraws = globalDraws;
         this.damageBonusByUuid = Collections.unmodifiableMap(new HashMap<UUID, Integer>(
                 damageBonusByUuid == null ? Collections.<UUID, Integer>emptyMap() : damageBonusByUuid));
         this.description = description;
         this.ttlSeconds = ttlSeconds;
+        this.mode = mode;
     }
 }

@@ -37,6 +37,8 @@ public final class GachaSettings {
     public final boolean groupEnabled;
     public final String groupId;
     public final String serverId;
+    /** BungeeCord 中该后端的服务器名；空则回退 server-id。 */
+    public final String groupBungeeServer;
     public final String groupHost;
     public final int groupPort;
     public final String groupDatabase;
@@ -85,6 +87,8 @@ public final class GachaSettings {
         groupId = gid == null || gid.trim().isEmpty() ? "main" : gid.trim();
         String sid = c.getString("group.server-id", "");
         serverId = sid == null || sid.trim().isEmpty() ? "server-1" : sid.trim();
+        String bgs = c.getString("group.bungee-server-name", "");
+        groupBungeeServer = bgs == null || bgs.trim().isEmpty() ? serverId : bgs.trim();
         String gh = c.getString("group.mysql.host", "localhost");
         groupHost = gh == null || gh.trim().isEmpty() ? "localhost" : gh.trim();
         groupPort = positive(c.getInt("group.mysql.port", 3306), 3306);

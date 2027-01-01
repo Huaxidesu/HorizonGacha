@@ -31,6 +31,9 @@ import dev.dsmnh.horizon.gacha.listener.GuiListener;
 import dev.dsmnh.horizon.gacha.listener.PlayerListener;
 import dev.dsmnh.horizon.gacha.model.BuffPool;
 import dev.dsmnh.horizon.gacha.service.AddonDrawService;
+import dev.dsmnh.horizon.gacha.service.BossBarService;
+import dev.dsmnh.horizon.gacha.service.TeleportService;
+import dev.dsmnh.horizon.gacha.service.YearBeastLotteryService;
 import dev.dsmnh.horizon.gacha.service.AnnouncementService;
 import dev.dsmnh.horizon.gacha.service.BoardService;
 import dev.dsmnh.horizon.gacha.service.GrantJobService;
@@ -64,6 +67,9 @@ public final class HorizonGachaPlugin extends JavaPlugin {
     private GrantJobService grantJobs;
     private RestrictedPacketService restrictedPackets;
     private AnnouncementService announcements;
+    private TeleportService teleports;
+    private BossBarService bossBars;
+    private YearBeastLotteryService yearBeastLottery;
     private Messages messages;
     private BogoSortGuard sortGuard;
     private final LoginDeliveryGate loginDeliveryGate = new LoginDeliveryGate();
@@ -118,6 +124,14 @@ public final class HorizonGachaPlugin extends JavaPlugin {
         grantJobs = new GrantJobService(this);
         restrictedPackets = new RestrictedPacketService(this);
         announcements = new AnnouncementService(this);
+        teleports = new TeleportService(this);
+        bossBars = new BossBarService(this);
+        yearBeastLottery = new YearBeastLotteryService(this);
+        try {
+            getServer().getMessenger().registerOutgoingPluginChannel(this, "BungeeCord");
+        } catch (Throwable t) {
+            getLogger().warning("BungeeCord 出站插件消息通道注册失败，跨服传送将返回明确错误: " + t);
+        }
         addonApi = new GachaAddonApiImpl(this);
         getServer().getServicesManager().register(GachaAddonApi.class, addonApi, this, org.bukkit.plugin.ServicePriority.Normal);
         afkTracker = new AfkTracker(this);
@@ -265,6 +279,20 @@ public final class HorizonGachaPlugin extends JavaPlugin {
         } catch (Throwable t) {
             getLogger().warning("附属群组赠抽巡检失败: " + t);
         }
+        try {
+            if (teleports != null) {
+                teleports.tick(now);
+            }
+        } catch (Throwable t) {
+            getLogger().warning("附属传送令牌巡检失败: " + t);
+        }
+        try {
+            if (bossBars != null) {
+                bossBars.tick(now);
+            }
+        } catch (Throwable t) {
+            getLogger().warning("附属血条状态巡检失败: " + t);
+        }
     }
 
     @Override
@@ -272,7 +300,20 @@ public final class HorizonGachaPlugin extends JavaPlugin {
         if (addonApi != null) {
             addonApi.closeAllSessions();
         }
-        if (getServer() != null) { getServer().getServicesManager().unregisterAll(this); }
+        try {
+            if (bossBars != null) {
+                bossBars.shutdown();
+            }
+        } catch (Throwable t) {
+            getLogger().warning("清理附属血条状态失败: " + t);
+        }
+        if (getServer() != null) {
+            try {
+                getServer().getMessenger().unregisterOutgoingPluginChannel(this, "BungeeCord");
+            } catch (Throwable ignored) {
+            }
+            getServer().getServicesManager().unregisterAll(this);
+        }
         if (taskId != -1) {
             getServer().getScheduler().cancelTask(taskId);
             taskId = -1;
@@ -381,6 +422,18 @@ public final class HorizonGachaPlugin extends JavaPlugin {
 
     public AnnouncementService getAnnouncements() {
         return announcements;
+    }
+
+    public TeleportService getTeleports() {
+        return teleports;
+    }
+
+    public BossBarService getBossBars() {
+        return bossBars;
+    }
+
+    public YearBeastLotteryService getYearBeastLottery() {
+        return yearBeastLottery;
     }
 
     public GachaAddonApiImpl getAddonApi() {
